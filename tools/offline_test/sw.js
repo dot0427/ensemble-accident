@@ -36,7 +36,9 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     try {
       const cache = await caches.open(CACHE_VERSION);
-      await cache.addAll(PRECACHE_URLS);
+      // cache: 'reload'：一定要向伺服器拿最新的檔案，不要用瀏覽器一般的網頁快取（HTTP 快取）。
+      // GitHub Pages 會叫瀏覽器把檔案留 10 分鐘，不加這個的話，改版後存進新快取的可能還是舊檔案。
+      await cache.addAll(PRECACHE_URLS.map(url => new Request(url, { cache: 'reload' })));
       await tellPages({ type: 'install-ok', version: CACHE_VERSION });
       // 不用等舊版本的頁面全部關掉，直接進入 activate
       await self.skipWaiting();

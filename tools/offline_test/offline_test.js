@@ -1,8 +1,10 @@
 // 離線開啟測試頁的主程式（ES 模組）。
 // 這個檔案能執行，本身就代表「ES 模組載入成功」。
 // 每個檢查各自 try/catch，一項失敗不會影響其他項。
-
-import { FilesetResolver, HandLandmarker } from '../../assets/mediapipe/vision_bundle.mjs';
+//
+// 注意：MediaPipe 不在檔案開頭用 import 載入，而是在 initMediaPipe() 裡用 await import() 載入。
+// 開頭的 import 只要有一個檔案載入失敗，整個檔案都不會執行，畫面會誤報成「ES 模組沒有載入」；
+// 改成在函式裡載入，失敗時只有「MediaPipe」那一項會是 ❌。
 
 // MediaPipe 檔案的絕對網址。
 // 用 import.meta.url（這個 js 檔自己的網址）來算，而不是用頁面網址，
@@ -91,7 +93,13 @@ async function initServiceWorker() {
   // service worker 換人接管時（第一次安裝完成，或改了版本號）更新畫面
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
     log('service worker 已接管這個頁面');
-    showSwState(await navigator.serviceWorker.getRegistration());
+    if (servedByCache && !installFailed) {
+      // 這個頁面本來就由舊版快取提供，現在新版接手了（通常是改了 CACHE_VERSION）。
+      // 畫面上跑的還是舊檔案，要再重新整理一次才會用到新檔案。
+      setItem('chk-sw', null, '新版快取已裝好，但畫面上還是舊版檔案。\n請再重新整理一次才會用到新檔案。');
+    } else {
+      showSwState(await navigator.serviceWorker.getRegistration());
+    }
     showCache();
   });
 
@@ -126,9 +134,12 @@ async function showCache() {
       lines.push(`【${name}】${requests.length} 個檔案`);
       for (const req of requests) {
         const res = await cache.match(req);
-        // 優先讀標頭裡的檔案大小；沒有這個標頭時才把整個檔案讀出來量（wasm 有 15 MB，很慢）
+        // 優先讀標頭裡的檔案大小，比較快（wasm 有 15 MB）。
+        // 但 GitHub Pages 會把 JS／HTML 壓縮後傳送，這時 Content-Length 是「壓縮後」的大小，不是實際大小，
+        // 所以有 Content-Encoding（代表有壓縮）或沒有 Content-Length 時，改成把檔案讀出來量。
         const header = res.headers.get('Content-Length');
-        const size = header ? Number(header) : (await res.blob()).size;
+        const compressed = res.headers.get('Content-Encoding');
+        const size = header && !compressed ? Number(header) : (await res.blob()).size;
         total += size;
         lines.push(`  ${new URL(req.url).pathname}  ${formatMB(size)}`);
       }
@@ -166,7 +177,7 @@ initPersist();
 
 let landmarker = null; // 建立成功後才會有值，攝影機迴圈會檢查它
 
-async function createLandmarker(vision, delegate) {
+async function createLandmarker(HandLandmarker, vision, delegate) {
   return HandLandmarker.createFromOptions(vision, {
     baseOptions: { modelAssetPath: MODEL_URL, delegate },
     runningMode: 'VIDEO',
@@ -178,15 +189,16 @@ async function initMediaPipe() {
   setItem('chk-mediapipe', null, '載入中…');
   const t0 = performance.now();
   try {
+    const { FilesetResolver, HandLandmarker } = await import('../../assets/mediapipe/vision_bundle.mjs');
     const vision = await FilesetResolver.forVisionTasks(WASM_DIR);
     let delegate = 'GPU';
     try {
-      landmarker = await createLandmarker(vision, 'GPU');
+      landmarker = await createLandmarker(HandLandmarker, vision, 'GPU');
     } catch (gpuErr) {
       // GPU 不能用時（例如顯示卡驅動不支援）改用 CPU，這樣才不會把「GPU 問題」誤判成「離線載入失敗」
       log('GPU 模式失敗，改用 CPU：' + gpuErr.message);
       delegate = 'CPU';
-      landmarker = await createLandmarker(vision, 'CPU');
+      landmarker = await createLandmarker(HandLandmarker, vision, 'CPU');
     }
     const ms = Math.round(performance.now() - t0);
     setItem('chk-mediapipe', true, `Hand Landmarker 建立成功（${delegate}，${ms} ms）`);
@@ -237,6 +249,7 @@ let audioCtx = null;
 let analyser = null;
 const audioBuf = new Float32Array(1024);
 let lastVideoTime = -1;
+let detectErrorLogged = false; // 偵測錯誤只記一次，避免每個畫面都寫一行把紀錄區洗掉
 
 async function startMedia() {
   $('btnMedia').disabled = true;
@@ -272,8 +285,18 @@ function mediaLoop() {
   // 手部偵測：同一個畫面不要重複偵測
   if (landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
-    const result = landmarker.detectForVideo(video, performance.now());
-    $('handCount').textContent = `${result.landmarks.length} 隻`;
+    // 用 try/catch 包起來：偵測出錯（例如 GPU 出問題）時，只顯示錯誤，迴圈繼續跑，
+    // 否則整個迴圈會停掉，手的數量和音量條都會靜靜地卡住，看起來像當機
+    try {
+      const result = landmarker.detectForVideo(video, performance.now());
+      $('handCount').textContent = `${result.landmarks.length} 隻`;
+    } catch (e) {
+      $('handCount').textContent = '偵測出錯（見紀錄）';
+      if (!detectErrorLogged) {
+        log('手部偵測錯誤：' + (e.stack || e));
+        detectErrorLogged = true;
+      }
+    }
   } else if (!landmarker) {
     $('handCount').textContent = 'MediaPipe 還沒好';
   }
