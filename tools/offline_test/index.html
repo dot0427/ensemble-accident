@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>合奏事故｜離線開啟測試</title>
+<style>
+  /* 配色沿用 tools/mic_test.html */
+  :root { --ink:#1B1830; --paper:#FAF9F6; --coral:#FF6B4A; --line:#D8D3C8; --mute:#6B6684; --green:#2E9E76; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.6 "PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width:880px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  p.sub { margin:0 0 20px; color:var(--mute); }
+  button { font:inherit; border:0; border-radius:8px; padding:10px 18px; background:var(--ink); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.4; cursor:default; }
+  /* 檢查表：每一列是「圖示｜項目名稱｜結果說明」 */
+  ul.checks { list-style:none; margin:0 0 18px; padding:0; background:#fff; border:1px solid var(--line); border-radius:12px; }
+  ul.checks li { display:grid; grid-template-columns:2em 11em 1fr; gap:8px; padding:10px 14px; border-top:1px solid var(--line); }
+  ul.checks li:first-child { border-top:0; }
+  ul.checks .icon { font-size:18px; }
+  ul.checks .name { font-weight:600; }
+  ul.checks .text { color:var(--mute); word-break:break-all; white-space:pre-wrap; }
+  .media { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:12px 0 18px; }
+  @media (max-width:700px){ .media { grid-template-columns:1fr; } ul.checks li { grid-template-columns:2em 1fr; } ul.checks .text { grid-column:2; } }
+  video { width:100%; background:#000; border-radius:12px; transform:scaleX(-1); /* 鏡像，比較直覺 */ }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .lbl { font-size:13px; color:var(--mute); display:flex; justify-content:space-between; margin-top:10px; }
+  .bar { height:14px; background:#EEEBE3; border-radius:7px; overflow:hidden; }
+  .bar > i { display:block; height:100%; width:0; background:var(--coral); transition:width .05s linear; }
+  .hands { font-size:28px; font-weight:700; margin-top:6px; }
+  details { margin-top:22px; color:var(--mute); font-size:14px; }
+  #log { white-space:pre-wrap; font:12px/1.5 ui-monospace,Menlo,Consolas,monospace; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:8px; max-height:220px; overflow:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>離線開啟測試</h1>
+  <p class="sub">確認這個網頁在斷網後還能不能打開、MediaPipe 能不能載入、麥克風和攝影機的權限有沒有被記住。請用 Chrome 或 Edge 開啟。</p>
+
+  <!--
+    檢查表。每一列的預設內容是「ES 模組沒載入時」會看到的樣子：
+    offline_test.js 一執行就會把它們改掉，所以如果畫面一直停在這些預設文字，就代表 ES 模組沒有載入。
+  -->
+  <ul class="checks">
+    <li id="chk-online"><span class="icon">⏳</span><span class="name">網路狀態</span><span class="text">等待 ES 模組…</span></li>
+    <li id="chk-sw"><span class="icon">⏳</span><span class="name">離線快取</span><span class="text">等待 ES 模組…</span></li>
+    <li id="chk-module"><span class="icon">❌</span><span class="name">ES 模組</span><span class="text">ES 模組沒有載入（如果一直停在這行，請截圖紀錄區給我）</span></li>
+    <li id="chk-mediapipe"><span class="icon">⏳</span><span class="name">MediaPipe</span><span class="text">等待 ES 模組…</span></li>
+    <li id="chk-perm"><span class="icon">⏳</span><span class="name">權限狀態</span><span class="text">等待 ES 模組…</span></li>
+    <li id="chk-media"><span class="icon">⏳</span><span class="name">麥克風＋攝影機</span><span class="text">按下方按鈕開始</span></li>
+    <li id="chk-cache"><span class="icon">⏳</span><span class="name">快取內容</span><span class="text">等待 ES 模組…</span></li>
+    <li id="chk-persist"><span class="icon">⏳</span><span class="name">長期保存</span><span class="text">等待 ES 模組…</span></li>
+  </ul>
+
+  <button id="btnMedia">開啟麥克風＋攝影機</button>
+
+  <div class="media">
+    <video id="video" playsinline muted></video>
+    <div class="card">
+      <div class="lbl"><span>偵測到的手</span></div>
+      <div class="hands" id="handCount">—</div>
+      <div class="lbl"><span>麥克風音量（證明有收到聲音）</span><span id="micDb">—</span></div>
+      <div class="bar"><i id="micBar"></i></div>
+    </div>
+  </div>
+
+  <details open>
+    <summary>怎麼測</summary>
+    <ol>
+      <li><b>本機開啟：</b>在專案根目錄執行 <code>python3 -m http.server 8001</code>，用 Chrome 開 <code>http://localhost:8001/tools/offline_test/</code>。不要直接雙擊 HTML 檔（file:// 會擋掉 ES 模組和模型）。</li>
+      <li>確認上面的項目都是 ✅，再按「開啟麥克風＋攝影機」，舉手看看「偵測到的手」有沒有跟著變。</li>
+    </ol>
+  </details>
+
+  <details open>
+    <summary>紀錄（有問題請把這裡截圖給我）</summary>
+    <div id="log"></div>
+  </details>
+</main>
+
+<!-- type="module" 代表用 ES 模組載入；file:// 開啟時這行會被瀏覽器擋掉 -->
+<script type="module" src="./offline_test.js"></script>
+</body>
+</html>
