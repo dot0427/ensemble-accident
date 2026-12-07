@@ -50,13 +50,119 @@ updateOnline();
 window.addEventListener('online', () => { updateOnline(); log('網路狀態：連網'); });
 window.addEventListener('offline', () => { updateOnline(); log('網路狀態：離線'); });
 
-// ---------- 3. 離線快取、快取內容、長期保存（Task 3 才加入） ----------
+// ---------- 3. 離線快取（service worker） ----------
 
-setItem('chk-sw', null, '尚未加入');
-setItem('chk-cache', null, '尚未加入');
-setItem('chk-persist', null, '尚未加入');
+// 頁面載入「當下」有沒有被 service worker 接管。
+// 有的話，代表這次的頁面本身就是從快取拿的；沒有的話，代表這次是從網路載入（通常是第一次開啟）。
+const servedByCache = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
+let installFailed = false;
 
-// ---------- 4. MediaPipe ----------
+function showSwState(registration) {
+  if (installFailed) return; // 失敗訊息已經顯示，不要被蓋掉
+  if (servedByCache) {
+    setItem('chk-sw', true, '這次的頁面是從離線快取提供的');
+  } else if (registration && registration.active) {
+    setItem('chk-sw', null, '快取已準備好，但這次頁面是從網路載入的。\n請重新整理一次，這行變成 ✅ 才算成功。');
+  } else {
+    setItem('chk-sw', null, '第一次開啟，正在把檔案存進快取（約 23 MB）…\n完成後請重新整理一次。');
+  }
+}
+
+async function initServiceWorker() {
+  if (!('serviceWorker' in navigator)) {
+    // file:// 或 http 非 localhost 的網址都沒有 service worker
+    setItem('chk-sw', false, '這個開啟方式不支援 service worker（需要 localhost 或 https）');
+    return;
+  }
+
+  // service worker 安裝成功或失敗時會傳訊息過來（見 sw.js 的 tellPages）
+  navigator.serviceWorker.addEventListener('message', event => {
+    const msg = event.data || {};
+    if (msg.type === 'install-ok') {
+      log(`快取 ${msg.version} 下載完成`);
+      showCache();
+    } else if (msg.type === 'install-error') {
+      installFailed = true;
+      setItem('chk-sw', false, `快取 ${msg.version} 安裝失敗：${msg.message}\n（快取清單裡可能有檔案不存在）`);
+      log(`快取 ${msg.version} 安裝失敗：${msg.message}`);
+    }
+  });
+
+  // service worker 換人接管時（第一次安裝完成，或改了版本號）更新畫面
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    log('service worker 已接管這個頁面');
+    showSwState(await navigator.serviceWorker.getRegistration());
+    showCache();
+  });
+
+  try {
+    const registration = await navigator.serviceWorker.register('./sw.js');
+    log('service worker 註冊成功，範圍：' + registration.scope);
+    showSwState(registration);
+  } catch (e) {
+    setItem('chk-sw', false, 'service worker 註冊失敗：' + e.message);
+    log('service worker 註冊失敗：' + e.message);
+  }
+}
+
+// ---------- 4. 快取內容 ----------
+
+const formatMB = bytes => (bytes / 1024 / 1024).toFixed(1) + ' MB';
+
+async function showCache() {
+  try {
+    // 列出這個網站所有的快取。正常應該只有一個（目前版本），出現兩個代表舊版沒被刪掉
+    const names = await caches.keys();
+    if (names.length === 0) {
+      setItem('chk-cache', null, '快取是空的');
+      log('快取內容：空的');
+      return;
+    }
+    const lines = [];
+    let total = 0;
+    for (const name of names) {
+      const cache = await caches.open(name);
+      const requests = await cache.keys();
+      lines.push(`【${name}】${requests.length} 個檔案`);
+      for (const req of requests) {
+        const res = await cache.match(req);
+        // 優先讀標頭裡的檔案大小；沒有這個標頭時才把整個檔案讀出來量（wasm 有 15 MB，很慢）
+        const header = res.headers.get('Content-Length');
+        const size = header ? Number(header) : (await res.blob()).size;
+        total += size;
+        lines.push(`  ${new URL(req.url).pathname}  ${formatMB(size)}`);
+      }
+    }
+    lines.unshift(`總計 ${formatMB(total)}`);
+    log(`快取內容：${names.length} 組，總計 ${formatMB(total)}`);
+    setItem('chk-cache', names.length === 1 ? true : null, lines.join('\n'));
+  } catch (e) {
+    setItem('chk-cache', false, '讀取快取失敗：' + e.message);
+  }
+}
+
+// ---------- 5. 長期保存 ----------
+
+async function initPersist() {
+  try {
+    // persist()：請瀏覽器不要在空間不足時自動清掉這個網站的資料。
+    // Chrome 會依網站的使用情況（例如有沒有加入書籤、常不常開）自己決定要不要核准，不會跳視窗詢問。
+    const granted = await navigator.storage.persist();
+    const { usage, quota } = await navigator.storage.estimate();
+    const usageText = `已用 ${formatMB(usage)}／上限 ${formatMB(quota)}`;
+    if (granted) setItem('chk-persist', true, `已核准｜${usageText}`);
+    else setItem('chk-persist', null, `未核准（不影響離線使用，只是瀏覽器空間不足時比較可能清掉快取）｜${usageText}`);
+    log('長期保存：' + (granted ? '已核准' : '未核准') + '，' + usageText);
+  } catch (e) {
+    setItem('chk-persist', false, '查詢失敗：' + e.message);
+  }
+}
+
+initServiceWorker();
+showCache();
+initPersist();
+
+// ---------- 6. MediaPipe ----------
 
 let landmarker = null; // 建立成功後才會有值，攝影機迴圈會檢查它
 
@@ -92,7 +198,7 @@ async function initMediaPipe() {
 }
 initMediaPipe();
 
-// ---------- 5. 權限狀態 ----------
+// ---------- 7. 權限狀態 ----------
 
 // 記錄兩種權限目前的狀態，合併成一行顯示
 const permState = { microphone: '查詢中', camera: '查詢中' };
@@ -124,7 +230,7 @@ async function watchPermission(name) {
 watchPermission('microphone');
 watchPermission('camera');
 
-// ---------- 6. 麥克風＋攝影機 ----------
+// ---------- 8. 麥克風＋攝影機 ----------
 
 const video = $('video');
 let audioCtx = null;
