@@ -73,3 +73,19 @@ export function buildTimedNotes(part, bpm) {
 export function songDuration(timedNotes) {
   return timedNotes.reduce((max, n) => Math.max(max, n.end), 0);
 }
+
+/**
+ * 鍵盤用的「格子」：音高範圍內每個半音一格（MIDI midiLow 到 midiHigh）。
+ * 用 midiToPitch 算，和音符的 pitch 用同一個公式，停在格子上時就會和音符「剛好相等」。
+ */
+export function semitonePitches(low = CONFIG.midiLow, high = CONFIG.midiHigh) {
+  const result = [];
+  for (let midi = low; midi <= high; midi++) result.push(midiToPitch(midi, low, high));
+  return result;
+}
+
+/** 鍵盤用的「格子」：只放這個聲部有用到的音高（由低到高、不重複）。小星星是 Do Re Mi Fa Sol La */
+export function partPitches(part) {
+  const midis = [...new Set(part.map(n => n.midi))].sort((a, b) => a - b);
+  return midis.map(m => midiToPitch(m));
+}

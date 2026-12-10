@@ -2,29 +2,32 @@
 // 用 Node 內建的 EventTarget 假裝成瀏覽器的 window，用可以手動前進的假時鐘代替 performance.now()
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { KeyboardInput, P1_KEYS, pitchTravel } from '../src/input/keyboard.js';
+import { KeyboardInput, P1_KEYS } from '../src/input/keyboard.js';
+
+// 測試用的格子：0, 0.1, 0.2, …, 1.0（11 格），比較好算
+const GRID = Array.from({ length: 11 }, (_, i) => i / 10);
+const OPTS = { pitches: GRID, repeatDelay: 0.18, repeatInterval: 0.05 };
 
 let target, clock, kb;
 
 beforeEach(() => {
   target = new EventTarget();
   clock = 0; // 毫秒
-  // 加速設定：剛按下每秒 1，0.3 秒內線性加速到每秒 3
-  kb = new KeyboardInput(P1_KEYS, { target, now: () => clock, minSpeed: 1, maxSpeed: 3, accelTime: 0.3 });
+  kb = new KeyboardInput(P1_KEYS, { target, now: () => clock, ...OPTS });
 });
 
 /** 送出一個按鍵事件，回傳事件本身（用來檢查有沒有 preventDefault） */
-function send(type, key) {
+function send(type, key, t = target) {
   const e = new Event(type, { cancelable: true });
   Object.defineProperty(e, 'key', { value: key });
-  target.dispatchEvent(e);
+  t.dispatchEvent(e);
   return e;
 }
 const down = key => send('keydown', key);
 const up = key => send('keyup', key);
 const near = (a, b) => Math.abs(a - b) < 1e-9;
 
-test('初始狀態', () => {
+test('初始音高：最接近中間（0.5）的格子', () => {
   assert.deepEqual(kb.read(), { breath: 0, pitch: 0.5, active: true });
 });
 
@@ -35,88 +38,88 @@ test('按住空白鍵吹氣、放開停止', () => {
   assert.equal(kb.read().breath, 0);
 });
 
-// 按住 h 秒移動的距離：加速期間是 1·h + 2·h²/(2·0.3)，之後每秒 3
-test('pitchTravel：加速期間與之後的移動距離', () => {
-  assert.ok(near(pitchTravel(0.1, 1, 3, 0.3), 0.1 + 0.01 / 0.3));
-  assert.ok(near(pitchTravel(0.3, 1, 3, 0.3), 0.6));
-  assert.ok(near(pitchTravel(0.4, 1, 3, 0.3), 0.9));
-});
-
-test('按住 w 0.1 秒：還在加速，移動 0.1333', () => {
+test('點一下 w：立刻往上一格，放開後不再動', () => {
   down('w');
+  assert.ok(near(kb.read().pitch, 0.6));
   clock += 100;
-  assert.ok(near(kb.read().pitch, 0.5 + pitchTravel(0.1, 1, 3, 0.3)));
+  up('w');
+  clock += 1000;
+  assert.ok(near(kb.read().pitch, 0.6));
 });
 
-test('輕點 50 毫秒只移動一點點（小於音高容許範圍）', () => {
+test('按住：0.18 秒前只有一格，之後每 0.05 秒再一格', () => {
   down('w');
-  clock += 50;
-  up('w');
-  const moved = kb.read().pitch - 0.5;
-  assert.ok(near(moved, pitchTravel(0.05, 1, 3, 0.3)));
-  assert.ok(moved < 0.06);
+  clock = 170;
+  assert.ok(near(kb.read().pitch, 0.6));
+  clock = 180;
+  assert.ok(near(kb.read().pitch, 0.7));
+  clock = 229;
+  assert.ok(near(kb.read().pitch, 0.7));
+  clock = 230;
+  assert.ok(near(kb.read().pitch, 0.8));
+  clock = 280;
+  assert.ok(near(kb.read().pitch, 0.9));
+});
+
+test('s 往下；到最上面、最下面就停住', () => {
+  down('W'); // 大寫也有效
+  clock += 5000;
+  assert.equal(kb.read().pitch, 1);
+  up('W');
+  down('s');
+  clock += 5000;
+  assert.equal(kb.read().pitch, 0);
+});
+
+test('key auto-repeat does not add extra steps', () => {
+  down('w');
+  clock = 50;
+  down('w'); // 作業系統的自動重複
+  clock = 100;
+  down('w');
+  assert.ok(near(kb.read().pitch, 0.6)); // 還沒到 0.18 秒，只有按下時的那一格
 });
 
 test('read 呼叫得多或少，結果一樣（不受畫面更新率影響）', () => {
   down('w');
-  for (let i = 0; i < 20; i++) { clock += 10; kb.read(); }
+  for (let i = 0; i < 30; i++) { clock += 10; kb.read(); }
   const many = kb.read().pitch;
-  // 另一個鍵盤只在最後讀一次
+
   const target2 = new EventTarget();
   let clock2 = 0;
-  const kb2 = new KeyboardInput(P1_KEYS, { target: target2, now: () => clock2, minSpeed: 1, maxSpeed: 3, accelTime: 0.3 });
-  const e = new Event('keydown', { cancelable: true });
-  Object.defineProperty(e, 'key', { value: 'w' });
-  target2.dispatchEvent(e);
-  clock2 = 200;
+  const kb2 = new KeyboardInput(P1_KEYS, { target: target2, now: () => clock2, ...OPTS });
+  send('keydown', 'w', target2);
+  clock2 = 300;
   assert.ok(near(many, kb2.read().pitch));
 });
 
-test('換方向時從慢速重新開始', () => {
-  down('w');
-  clock += 400;   // 已經到最高速
+test('換方向：放開 w 改按 s，立刻往下一格，連發重新計時', () => {
+  down('w');            // 0.6
+  clock = 100;
   up('w');
-  const before = kb.read().pitch;
-  down('s');
-  clock += 50;
-  assert.ok(near(before - kb.read().pitch, pitchTravel(0.05, 1, 3, 0.3)));
+  down('s');            // 0.5
+  assert.ok(near(kb.read().pitch, 0.5));
+  clock = 270;          // 按 s 才 0.17 秒，還沒連發
+  assert.ok(near(kb.read().pitch, 0.5));
+  clock = 280;          // 0.18 秒 → 連發一格
+  assert.ok(near(kb.read().pitch, 0.4));
 });
 
-test('放開之後音高停住', () => {
-  down('w');
-  clock += 100;
-  up('w');
-  clock += 500;
-  assert.ok(near(kb.read().pitch, 0.5 + pitchTravel(0.1, 1, 3, 0.3)));
-});
-
-test('大寫 W 也有效、s 往下、限制在 0–1', () => {
-  down('W');
+test('上下同時按住就不動', () => {
+  down('w');            // 0.6
+  down('s');            // 方向變成 0
   clock += 1000;
-  assert.equal(kb.read().pitch, 1);
-  up('W');
-  down('s');
-  clock += 1000;
-  assert.equal(kb.read().pitch, 0);
-});
-
-test('key auto-repeat does not change speed', () => {
-  down('w');
-  clock += 50;
-  down('w'); // 作業系統的自動重複：不能讓加速重新開始，也不能變快
-  clock += 50;
-  down('w');
-  assert.ok(near(kb.read().pitch, 0.5 + pitchTravel(0.1, 1, 3, 0.3)));
+  assert.ok(near(kb.read().pitch, 0.6));
 });
 
 test('blur releases all keys', () => {
   down(' ');
-  down('w');
+  down('w');            // 0.6
   target.dispatchEvent(new Event('blur'));
-  clock += 100;
+  clock += 1000;
   const r = kb.read();
   assert.equal(r.breath, 0);
-  assert.ok(near(r.pitch, 0.5));
+  assert.ok(near(r.pitch, 0.6));
 });
 
 test('對應的按鍵會 preventDefault，其他按鍵不會', () => {

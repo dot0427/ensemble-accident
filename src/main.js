@@ -2,7 +2,7 @@
 // 遊戲規則不在這裡，這裡只處理「畫面切換」和「畫布大小」。
 
 import { CONFIG } from './game/config.js';
-import { TWINKLE } from './game/chart.js';
+import { TWINKLE, semitonePitches, partPitches } from './game/chart.js';
 import { Player } from './game/player.js';
 import { Game } from './game/game.js';
 import { KeyboardInput, P1_KEYS, P2_KEYS } from './input/keyboard.js';
@@ -11,10 +11,17 @@ import { pickRoast } from './ui/roast.js';
 const $ = id => document.getElementById(id);
 const canvas = $('stage');
 
+/** 鍵盤音高可以停的格子：依 config 的 keyboardStepMode 決定（見 config.js） */
+function keyboardPitches(playerIndex) {
+  return CONFIG.keyboardStepMode === 'song'
+    ? partPitches(TWINKLE.parts[playerIndex])  // 只停在這首歌用到的音
+    : semitonePitches();                        // 每個半音一格
+}
+
 // 兩位玩家：同一個類別開兩個，各自接一個鍵盤輸入來源
 const players = [
-  new Player(0, new KeyboardInput(P1_KEYS)),
-  new Player(1, new KeyboardInput(P2_KEYS)),
+  new Player(0, new KeyboardInput(P1_KEYS, { pitches: keyboardPitches(0) })),
+  new Player(1, new KeyboardInput(P2_KEYS, { pitches: keyboardPitches(1) })),
 ];
 
 const game = new Game({ canvas, chart: TWINKLE, config: CONFIG, players, onFinish: showResults });

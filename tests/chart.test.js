@@ -1,7 +1,7 @@
 // 譜面（src/game/chart.js）的測試。執行：在專案根目錄打 node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TWINKLE, beatsToSeconds, midiToPitch, buildTimedNotes, songDuration } from '../src/game/chart.js';
+import { TWINKLE, beatsToSeconds, midiToPitch, buildTimedNotes, songDuration, semitonePitches, partPitches } from '../src/game/chart.js';
 
 test('TWINKLE 有 42 個音符，兩個聲部相同', () => {
   assert.equal(TWINKLE.parts[0].length, 42);
@@ -27,4 +27,17 @@ test('buildTimedNotes：拍換成秒，songDuration 是最後一個音符的結�
   assert.ok(Math.abs(n[1].end - (2 / 3 + 0.8 * 2 / 3)) < 1e-9);
   assert.ok(Math.abs(n[1].pitch - midiToPitch(60)) < 1e-9);
   assert.ok(Math.abs(songDuration(n) - 47.8 * 2 / 3) < 1e-9);
+});
+
+test('semitonePitches：範圍內每個半音一格，共 14 格（MIDI 58–71）', () => {
+  const p = semitonePitches();
+  assert.equal(p.length, 14);
+  assert.equal(p[0], 0);
+  assert.equal(p[13], 1);
+  assert.equal(p[2], midiToPitch(60)); // 和音符用同一個公式算，才會「剛好相等」
+});
+
+test('partPitches：這個聲部用到的音高，由低到高、不重複', () => {
+  const p = partPitches(TWINKLE.parts[0]);
+  assert.deepEqual(p, [60, 62, 64, 65, 67, 69].map(m => midiToPitch(m)));
 });
