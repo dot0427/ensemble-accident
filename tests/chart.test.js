@@ -1,4 +1,4 @@
-// 譜面（src/game/chart.js）的測試。執行：在專案根目錄打 node --test
+// 譜面（src/game/chart.js）的測試。執行：在專案根目錄打 node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TWINKLE, beatsToSeconds, midiToPitch, buildTimedNotes, songDuration } from '../src/game/chart.js';
