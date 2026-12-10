@@ -12,7 +12,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 目前進度與執行方式
 
-- 目前只有一個獨立原型 `tools/mic_test.html`（雙麥克風＋低頻吹氣偵測），`src/` 還沒建立
+- 目前有兩個獨立原型，`src/` 還沒建立：
+  - `tools/mic_test.html`：雙麥克風＋低頻吹氣偵測
+  - `tools/offline_test/`：離線開啟測試頁（service worker 快取＋MediaPipe＋權限檢查），線上版 <https://dot0427.github.io/ensemble-accident/tools/offline_test/>
+- `assets/mediapipe/`：MediaPipe `@mediapipe/tasks-vision` 1.3.0 和手部模型檔（來源與更新方法見裡面的 README）
+- 用到 `assets/` 的頁面（例如 `offline_test`）一定要在**專案根目錄**啟動伺服器，在頁面自己的資料夾啟動會抓不到 `../../assets/`
 - 沒有建置、lint 或測試指令（沒有打包工具，也沒有 package.json），驗證方式是開瀏覽器手動測
 - 本機開啟：在專案根目錄執行 `python3 -m http.server`，再用 Chrome 開 `http://localhost:8000/tools/mic_test.html`（不要用 file://，原因見「環境限制」）
 - `mic_test.html` 裡已經處理好、之後寫輸入層時要沿用的細節：
@@ -87,7 +91,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 只支援 **Chrome／Edge**，不要為 Safari 做額外處理
 - 現場是 Windows 電腦，網路狀況未知，所以**不可以依賴 CDN 或網路載入**（MediaPipe 的程式檔和模型檔都要放在專案裡）
 - `getUserMedia` 需要 localhost 或 https。用 file:// 直接開啟時，每次都會跳權限視窗，而且會擋掉載入模型檔和 ES 模組
-- **尚未決定離線時怎麼打開網頁**，候選做法：打包成單一 HTML（模型嵌入）／Chrome 啟動參數開檔案存取／有網路就用 GitHub Pages／第一次連網後讓瀏覽器快取。要先用小原型實測，再決定專案結構，不要自己選一個做下去
+- **離線開啟方式：暫定方案 A（GitHub Pages ＋ service worker 離線快取）**。Mac 已驗證，現場 Windows 待報告前一天確認；備案 B 是單一 HTML 檔。設計與實測結果見 `docs/superpowers/specs/2026-12-07-offline-open-design.md`
+  - 正式遊戲也要有自己的 service worker：快取清單要列出所有檔案；改了任何檔案都要把 `CACHE_VERSION` 加一，否則瀏覽器會一直用舊檔案
+  - 存進快取時要用 `cache: 'reload'`，否則可能從 HTTP 快取存到舊檔案（GitHub Pages 會送 `Cache-Control: max-age=600`）
 
 ## 技術約定
 
