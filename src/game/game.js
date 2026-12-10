@@ -1,0 +1,75 @@
+// 遊戲流程：開始一局、每一幀更新判定和畫面、歌曲結束時通知結算。
+//
+// 時鐘用 AudioContext.currentTime（秒），不用 performance.now()：
+// CLAUDE.md 規定伴奏要用 AudioContext 的時鐘同步，現在就用，之後加伴奏時判定不用改。
+// 瀏覽器規定 AudioContext 要在使用者點擊後才能啟動，所以 start() 要由「開始」按鈕呼叫。
+
+import { buildTimedNotes, songDuration } from './chart.js';
+import { drawFrame } from '../ui/render.js';
+
+export class Game {
+  /**
+   * @param canvas   要畫的 <canvas>
+   * @param chart    譜面（例如 TWINKLE）
+   * @param config   設定（CONFIG）
+   * @param players  [Player, Player]
+   * @param onFinish 歌曲結束時呼叫，參數是兩位玩家的命中率 [0–1, 0–1]
+   */
+  constructor({ canvas, chart, config, players, onFinish }) {
+    this.ctx = canvas.getContext('2d');
+    this.config = config;
+    this.players = players;
+    this.onFinish = onFinish;
+    this.notesByPlayer = chart.parts.map(part => buildTimedNotes(part, chart.bpm));
+    this.duration = Math.max(...this.notesByPlayer.map(songDuration));
+    this.view = { width: canvas.clientWidth, height: canvas.clientHeight };
+    this.audioCtx = null;
+    this.running = false;
+    this.frame = this.frame.bind(this); // requestAnimationFrame 呼叫時 this 才會指向這個物件
+  }
+
+  /** 視窗大小改變時由 main.js 呼叫（單位：CSS 像素） */
+  setView(width, height) {
+    this.view = { width, height };
+  }
+
+  /** 開始一局（第一次或再玩一次都呼叫這個） */
+  async start() {
+    if (!this.audioCtx) this.audioCtx = new AudioContext();
+    await this.audioCtx.resume();
+    this.startTime = this.audioCtx.currentTime;
+    this.players.forEach((p, i) => p.reset(this.notesByPlayer[i].length));
+    this.prevTime = this.songTime();
+    if (!this.running) {
+      this.running = true;
+      requestAnimationFrame(this.frame);
+    }
+  }
+
+  /** 歌曲時間（秒）：預備時間內是負的，0 是第一拍 */
+  songTime() {
+    return this.audioCtx.currentTime - this.startTime - this.config.leadIn;
+  }
+
+  /** 每一幀：判定 → 畫面 → 檢查是否結束 */
+  frame() {
+    if (!this.running) return;
+    const t = this.songTime();
+    this.players.forEach((p, i) => p.update(this.notesByPlayer[i], this.prevTime, t, this.config));
+    this.prevTime = t;
+
+    drawFrame(this.ctx, this.view, {
+      notesByPlayer: this.notesByPlayer,
+      players: this.players,
+      t,
+      config: this.config,
+    });
+
+    if (t > this.duration + this.config.endPadding) {
+      this.running = false;
+      this.onFinish(this.players.map((p, i) => p.hitRate(this.notesByPlayer[i])));
+      return;
+    }
+    requestAnimationFrame(this.frame);
+  }
+}

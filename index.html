@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>合奏事故</title>
+<!-- 空白的網站圖示：避免瀏覽器去抓不存在的 favicon.ico，在 Console 留下 404 錯誤 -->
+<link rel="icon" href="data:,">
+<style>
+  /* 配色沿用 tools/ 的測試頁，之後換正式風格 */
+  :root { --ink:#1B1830; --paper:#FAF9F6; --coral:#FF6B4A; --line:#D8D3C8; --mute:#6B6684; --p1:#6B5BD2; --p2:#D2384A; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--paper); color:var(--ink); font:16px/1.6 "PingFang TC","Microsoft JhengHei",sans-serif; }
+  canvas { display:block; }
+
+  /* 開始畫面、結算畫面：蓋在畫布上面 */
+  .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(250,249,246,.94); }
+  .overlay[hidden] { display:none; }
+  .panel { text-align:center; max-width:720px; padding:24px; }
+  h1 { font-size:48px; margin:0 0 4px; letter-spacing:.05em; }
+  .sub { color:var(--mute); margin:0 0 28px; }
+  .keys { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:0 0 28px; text-align:left; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 20px; }
+  .card h2 { margin:0 0 8px; font-size:20px; }
+  .p1 h2, .p1 .rate { color:var(--p1); }
+  .p2 h2, .p2 .rate { color:var(--p2); }
+  kbd { display:inline-block; min-width:1.8em; padding:0 6px; border:1px solid var(--line); border-bottom-width:3px; border-radius:6px; background:var(--paper); font:inherit; text-align:center; }
+  button { font:inherit; font-size:20px; border:0; border-radius:10px; padding:12px 36px; background:var(--ink); color:#fff; cursor:pointer; }
+  .rate { font-size:56px; font-weight:700; line-height:1.2; }
+  .roast { margin:6px 0 0; }
+  .hint { color:var(--mute); font-size:14px; margin-top:16px; }
+</style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <!-- 開始畫面 -->
+  <div class="overlay" id="titleScreen">
+    <div class="panel">
+      <h1>合奏事故</h1>
+      <p class="sub">一邊吹氣、一邊對準音高，讓音符亮起來。曲目：小星星</p>
+      <div class="keys">
+        <div class="card p1">
+          <h2>1P（左邊）</h2>
+          <div><kbd>W</kbd> <kbd>S</kbd> 調音高</div>
+          <div><kbd>空白鍵</kbd> 按住吹氣</div>
+        </div>
+        <div class="card p2">
+          <h2>2P（右邊）</h2>
+          <div><kbd>↑</kbd> <kbd>↓</kbd> 調音高</div>
+          <div><kbd>Enter</kbd> 按住吹氣</div>
+        </div>
+      </div>
+      <button id="btnStart">開始</button>
+      <p class="hint">按住吹氣鍵，並讓圓點落在音符條裡，音符才會亮。</p>
+    </div>
+  </div>
+
+  <!-- 結算畫面 -->
+  <div class="overlay" id="resultScreen" hidden>
+    <div class="panel">
+      <h1>結算</h1>
+      <div class="keys">
+        <div class="card p1">
+          <h2>1P 命中率</h2>
+          <div class="rate" id="rate1">—</div>
+          <p class="roast" id="roast1"></p>
+        </div>
+        <div class="card p2">
+          <h2>2P 命中率</h2>
+          <div class="rate" id="rate2">—</div>
+          <p class="roast" id="roast2"></p>
+        </div>
+      </div>
+      <button id="btnAgain">再玩一次</button>
+      <p class="hint">請用滑鼠點按鈕（遊戲中的空白鍵和 Enter 是吹氣鍵，不會按到按鈕）</p>
+    </div>
+  </div>
+
+  <!-- type="module"：用 ES 模組載入，必須透過伺服器開（不能直接雙擊檔案） -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

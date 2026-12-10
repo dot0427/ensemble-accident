@@ -12,7 +12,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 目前進度與執行方式
 
-- 目前有兩個獨立原型，`src/` 還沒建立：
+- **遊戲本體**：目前完成到「第 1 步：鍵盤版核心」（判定、命中率、結算，沒有聲音、形狀、角色）。設計見 `docs/superpowers/specs/2026-12-10-core-gameplay-design.md`
+  - 入口 `index.html`：在專案根目錄執行 `python3 -m http.server 8000`，開 `http://localhost:8000/`
+  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面），可調數值都在 `src/game/config.js`
+  - 自動測試：專案根目錄執行 `node --test tests/`（Node.js 內建，不用安裝套件）。**要加 `tests/`**，不加的話 Node 會把 `tools/offline_test/offline_test.js` 也當成測試檔
+  - 後續步驟：② 形狀層 → ③ 角色 → ④ 接麥克風和手勢；聲音放在 ① 之後、② 之前
+- 另外有兩個獨立原型：
   - `tools/mic_test.html`：雙麥克風＋低頻吹氣偵測
   - `tools/offline_test/`：離線開啟測試頁（service worker 快取＋MediaPipe＋權限檢查），線上版 <https://dot0427.github.io/ensemble-accident/tools/offline_test/>
 - `assets/mediapipe/`：MediaPipe `@mediapipe/tasks-vision` 1.3.0 和手部模型檔（來源與更新方法見裡面的 README）
