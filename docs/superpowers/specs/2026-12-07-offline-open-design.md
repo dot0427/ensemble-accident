@@ -56,3 +56,17 @@
 - service worker 快取跟 `getUserMedia` 一起用，離線時權限會不會被記住
 - Windows Chrome 上的表現
 - GitHub Pages 的部署設定要在網頁上手動開（Settings → Pages → 選 main 分支），這一步要你自己做
+
+## 實測結果
+
+網址：<https://dot0427.github.io/ensemble-accident/tools/offline_test/>（`main` 分支、GitHub Pages 由 `/ (root)` 部署）
+
+| 環境 | 日期 | 結果 |
+|---|---|---|
+| Mac／Chrome 158（自動測試，headless） | 2026-12-07 | 連網開啟並重新整理後頁面由快取提供；模擬離線重新整理全部 ✅；快取 7 個檔案、22.2 MB。假裝置自動允許權限，所以**不代表**權限有被記住 |
+| Mac／Chrome（使用者手動） | 2026-12-10 | 使用者回報照測試步驟全部符合：連網開啟、選「造訪網站時允許」、加書籤 → 關 Wi-Fi、完全關掉 Chrome 重開 → 頁面打得開、MediaPipe 和手部偵測正常、不再跳權限視窗 |
+| 現場 Windows 電腦 | （報告前一天填） | |
+
+### 本機測試時踩到的坑
+
+- 伺服器要在**專案根目錄**啟動。在 `tools/offline_test/` 裡啟動的話，頁面抓不到 `../../assets/`，MediaPipe 和快取都會失敗（`mic_test.html` 的說明是在自己的資料夾啟動，兩者不同）
