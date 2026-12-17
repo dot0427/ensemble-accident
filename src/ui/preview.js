@@ -31,6 +31,7 @@ export class Preview {
 
   show() {
     this.canvas.hidden = false;
+    document.body.classList.add('with-preview'); // index.html 依這個 class 讓開始／結算畫面留出預覽的位置
     if (!this.running) {
       this.running = true;
       requestAnimationFrame(this.draw);
@@ -39,6 +40,7 @@ export class Preview {
 
   hide() {
     this.canvas.hidden = true;
+    document.body.classList.remove('with-preview');
     this.running = false;
   }
 

@@ -14,7 +14,8 @@
   canvas { display:block; }
 
   /* 開始畫面、結算畫面：蓋在畫布上面 */
-  .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(250,249,246,.94); }
+  /* align-items:safe center：內容比畫面高時改成靠上對齊並可以捲動，標題不會被擠出畫面頂端 */
+  .overlay { position:fixed; inset:0; display:flex; align-items:safe center; justify-content:center; overflow-y:auto; background:rgba(250,249,246,.94); }
   .overlay[hidden] { display:none; }
   .panel { text-align:center; max-width:720px; padding:24px; }
   h1 { font-size:48px; margin:0 0 4px; letter-spacing:.05em; }
@@ -33,27 +34,56 @@
   /* 攝影機預覽：畫面下方中間，疊在開始／結算畫面上面；pointer-events:none 讓它不擋按鈕 */
   #preview { position:fixed; left:50%; bottom:12px; transform:translateX(-50%); z-index:10; border-radius:8px; pointer-events:none; box-shadow:0 2px 8px rgba(0,0,0,.25); }
   #preview[hidden] { display:none; }
+  /* 顯示預覽時，開始／結算畫面的內容往上移，留出預覽的位置，按鈕才不會被蓋住 */
+  body.with-preview .overlay { padding-bottom:200px; }
+  /* 留出預覽位置後空間變少，間距縮小，矮的螢幕（例如 720 高）標題才不會被擠出畫面 */
+  body.with-preview .panel { padding:8px 24px; }
+  body.with-preview h1 { font-size:40px; line-height:1.3; }
+  body.with-preview .sub, body.with-preview .keys { margin-bottom:14px; }
+  body.with-preview .mode, body.with-preview .status { margin-bottom:8px; }
+  body.with-preview .hint { margin-top:8px; }
+
+  /* 音高來源選擇、攝影機選單、狀態文字 */
+  .mode { margin:0 0 16px; display:flex; gap:20px; justify-content:center; align-items:center; flex-wrap:wrap; }
+  .mode label { cursor:pointer; }
+  select { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  select[hidden], [hidden] { display:none !important; }
+  .status { min-height:1.6em; color:var(--mute); margin:0 0 16px; }
+
+  /* 遊戲中的提示（例如手勢失敗改用鍵盤），畫面上方中間，3 秒後消失 */
+  #toast { position:fixed; top:56px; left:50%; transform:translateX(-50%); z-index:20; background:var(--ink); color:#fff; padding:10px 20px; border-radius:10px; }
 </style>
 </head>
 <body>
   <canvas id="stage"></canvas>
   <!-- 攝影機預覽（只在手勢模式顯示，由 src/ui/preview.js 畫） -->
   <canvas id="preview" hidden></canvas>
+  <!-- 遊戲中的提示（main.js 的 showToast） -->
+  <div id="toast" hidden></div>
 
   <!-- 開始畫面 -->
   <div class="overlay" id="titleScreen">
     <div class="panel">
       <h1>合奏事故</h1>
       <p class="sub">一邊吹氣、一邊對準音高，讓音符亮起來。曲目：小星星</p>
+      <div class="mode">
+        <span>音高：</span>
+        <label><input type="radio" name="pitchMode" value="gesture"> 手勢</label>
+        <label><input type="radio" name="pitchMode" value="keyboard"> 鍵盤</label>
+        <select id="cameraSelect" hidden aria-label="攝影機"></select>
+      </div>
+      <p class="status" id="gestureStatus"></p>
       <div class="keys">
         <div class="card p1">
           <h2>1P（左邊）</h2>
-          <div><kbd>W</kbd> <kbd>S</kbd> 調音高</div>
+          <div class="help-keyboard"><kbd>W</kbd> <kbd>S</kbd> 調音高</div>
+          <div class="help-gesture" hidden>右手捏住 拇指＋食指，上下移動調音高</div>
           <div><kbd>空白鍵</kbd> 按住吹氣</div>
         </div>
         <div class="card p2">
           <h2>2P（右邊）</h2>
-          <div><kbd>↑</kbd> <kbd>↓</kbd> 調音高</div>
+          <div class="help-keyboard"><kbd>↑</kbd> <kbd>↓</kbd> 調音高</div>
+          <div class="help-gesture" hidden>右手捏住 拇指＋食指，上下移動調音高</div>
           <div><kbd>Enter</kbd> 按住吹氣</div>
         </div>
       </div>
@@ -79,6 +109,7 @@
         </div>
       </div>
       <button id="btnAgain">再玩一次</button>
+      <button id="btnTitle">回開始畫面</button>
       <p class="hint">請用滑鼠點按鈕（遊戲中的空白鍵和 Enter 是吹氣鍵，不會按到按鈕）</p>
     </div>
   </div>
