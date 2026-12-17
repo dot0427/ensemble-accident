@@ -69,6 +69,7 @@ export function drawFrame(ctx, { width, height }, { notesByPlayer, players, t, c
     ctx.restore();
 
     drawPlayerDot(ctx, player, i, width, height, config);
+    drawLostHint(ctx, player, i, width, height, config);
     drawHitRate(ctx, player, notes, i, width);
   });
 }
@@ -125,6 +126,21 @@ function drawPlayerDot(ctx, player, playerIndex, width, height, config) {
   ctx.lineWidth = 3;
   ctx.strokeStyle = COLORS.ink;
   ctx.stroke();
+}
+
+/**
+ * 手勢模式下找不到這位玩家的手（active 為 false）時，在圓點旁邊提示。
+ * 文字朝畫面中間寫：1P 寫在圓點右邊、2P 寫在左邊，才不會跑出畫面。鍵盤模式 active 永遠是 true，不會出現。
+ */
+function drawLostHint(ctx, player, playerIndex, width, height, config) {
+  if (player.last.active) return;
+  const x = config.barX[playerIndex] * width;
+  const y = pitchToY(player.last.pitch, height);
+  ctx.font = '600 18px "PingFang TC", "Microsoft JhengHei", sans-serif';
+  ctx.fillStyle = COLORS.player[playerIndex];
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = playerIndex === 0 ? 'left' : 'right';
+  ctx.fillText('找不到手', playerIndex === 0 ? x + 22 : x - 22, y);
 }
 
 /** 左上角（1P）、右上角（2P）顯示目前累積的命中率 */
