@@ -94,6 +94,7 @@ function showGestureStatus() {
   if (mode !== 'gesture') return; // 鍵盤模式保留原本的文字（例如「手勢失敗，已改用鍵盤」）
   const { state, delegate, error } = tracker.status;
   if (state === 'loading') el.textContent = '手勢：載入中…（可以先按開始）';
+  else if (state === 'ready' && error) el.textContent = `手勢：準備好了（${delegate}），但偵測出錯：${error}`;
   else if (state === 'ready') el.textContent = `手勢：準備好了（${delegate}）`;
   else if (state === 'error') el.textContent = `手勢：失敗：${error}`;
   else el.textContent = '';

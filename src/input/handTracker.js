@@ -98,6 +98,7 @@ export class HandTracker {
     this.landmarkerPromise = null;
     this.detectTimes = [];       // 最近 1 秒內每次偵測完成的時間，用來算每秒幾次
     this.detectErrorLogged = false;
+    this.errorSince = null;      // 偵測從什麼時候開始連續出錯（毫秒）；null ＝ 目前沒有出錯
   }
 
   /** 列出所有攝影機：[{ deviceId, label }]（拿到攝影機權限之前 label 可能是空字串） */
@@ -142,6 +143,7 @@ export class HandTracker {
       if (run !== this.runId) return;
 
       this.detectErrorLogged = false;
+      this.errorSince = null;
       this.setState('ready', null);
       this.scheduleFrame(run);
     } catch (error) {
@@ -180,8 +182,9 @@ export class HandTracker {
   }
 
   /**
-   * 開攝影機。指定的攝影機不存在（例如記住的是另一台電腦的攝影機）會丟 OverconstrainedError，
-   * 這不算失敗：改開系統預設的攝影機。
+   * 開攝影機。指定的攝影機打不開時（不存在、被其他程式佔用、壞掉），改開系統預設的攝影機再試一次：
+   * 不然記住的那支一直打不開，每次選手勢都會失敗，又因為選單只在手勢準備好時才出現，就沒辦法換別支。
+   * 只有「權限被拒」不重試：權限是整個網站的，換一支也一樣會被拒。
    */
   async openCamera(deviceId) {
     const constraints = id => ({
@@ -191,7 +194,8 @@ export class HandTracker {
     try {
       return await this.deps.mediaDevices.getUserMedia(constraints(deviceId));
     } catch (error) {
-      if (deviceId && error.name === 'OverconstrainedError') {
+      const permissionDenied = error.name === 'NotAllowedError' || error.name === 'SecurityError';
+      if (deviceId && !permissionDenied) {
         return await this.deps.mediaDevices.getUserMedia(constraints(undefined));
       }
       throw error;
@@ -231,7 +235,7 @@ export class HandTracker {
       this.frameRequest = null;
       if (run !== this.runId) return;
       this.detect(metadata);
-      this.scheduleFrame(run);
+      if (run === this.runId) this.scheduleFrame(run); // detect() 可能判定失敗並關掉攝影機，這時不再排下一張
     });
   }
 
@@ -243,16 +247,26 @@ export class HandTracker {
     try {
       result = this.landmarker.detectForVideo(this.video, start);
     } catch (error) {
-      // 偵測出錯（例如 GPU 出問題）：只記錄一次，迴圈繼續跑，否則畫面會靜靜地卡住，看起來像當機
+      // 偵測出錯（例如 GPU 出問題）：只記錄一次，迴圈繼續跑，否則畫面會靜靜地卡住，看起來像當機。
+      // 但如果一直出錯超過 gestureDetectErrorTimeout 秒，就當成失敗（main.js 會退回鍵盤），不然整局都是「找不到手」
+      if (this.errorSince === null) this.errorSince = start;
       if (!this.detectErrorLogged) {
         console.error('手部偵測錯誤：', error);
         this.detectErrorLogged = true;
         this.status.error = '手部偵測錯誤：' + (error.message || error);
         this.onChange();
       }
+      if (start - this.errorSince > this.config.gestureDetectErrorTimeout * 1000) this.fail('手部偵測一直出錯');
       return;
     }
     const end = now();
+    // 偵測成功：之前偶爾出的錯已經恢復，清掉錯誤訊息（下次再出錯會重新記錄）
+    this.errorSince = null;
+    if (this.detectErrorLogged) {
+      this.detectErrorLogged = false;
+      this.status.error = null;
+      this.onChange();
+    }
 
     const aspect = this.video.videoWidth && this.video.videoHeight
       ? this.video.videoWidth / this.video.videoHeight

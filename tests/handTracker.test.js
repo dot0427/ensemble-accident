@@ -265,3 +265,60 @@ test('listCameras：只列 videoinput', async () => {
     { deviceId: 'cam2', label: '外接' },
   ]);
 });
+
+// ---------- 最終審查後補的測試 ----------
+
+test('記住的攝影機存在但打不開（被其他程式佔用）→ 改用預設攝影機，不會一直卡在鍵盤', async () => {
+  const media = fakeMedia({ fail: c => (c.video.deviceId ? deviceError('NotReadableError') : null) });
+  const { tracker, errors } = setup({ media });
+  await tracker.start('busy');
+  assert.equal(tracker.status.state, 'ready');
+  assert.deepEqual(errors, []);
+  assert.equal(media.calls[1].video.deviceId, undefined);
+});
+
+test('指定攝影機時權限被拒，不重試預設攝影機（權限是整個網站的，換一支也一樣）', async () => {
+  const media = fakeMedia({ fail: () => deviceError('NotAllowedError') });
+  const { tracker, errors } = setup({ media });
+  await tracker.start('cam1');
+  assert.equal(media.calls.length, 1);
+  assert.deepEqual(errors, ['攝影機權限被拒絕']);
+});
+
+test('偵測連續出錯超過 gestureDetectErrorTimeout 秒 → 算失敗（退回鍵盤），只通知一次', async () => {
+  const model = fakeModel(() => { throw new Error('WebGL 掛了'); });
+  const { tracker, video, errors, clock } = setup({ model });
+  await tracker.start();
+  const original = console.error;
+  console.error = () => {};
+  try {
+    for (let i = 0; i < 30 && video.callbacks.size; i++) {
+      clock.t += 100;
+      video.tick();
+    }
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(errors, ['手部偵測一直出錯']);
+  assert.equal(tracker.status.state, 'error');
+  assert.equal(video.callbacks.size, 0);
+});
+
+test('偵測偶爾出錯一次、之後恢復 → 錯誤訊息清掉，不算失敗', async () => {
+  let broken = true;
+  const model = fakeModel(() => { if (broken) throw new Error('一下下'); return { landmarks: [] }; });
+  const { tracker, video, errors } = setup({ model });
+  await tracker.start();
+  const original = console.error;
+  console.error = () => {};
+  try {
+    video.tick();
+    assert.ok(tracker.status.error);
+    broken = false;
+    video.tick();
+  } finally {
+    console.error = original;
+  }
+  assert.equal(tracker.status.error, null);
+  assert.deepEqual(errors, []);
+});

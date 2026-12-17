@@ -24,6 +24,7 @@ export const CONFIG = {
   gesturePinchOff: 0.45,      // 捏合比例大於這個值 → 放開（兩個門檻中間維持原狀，避免閃爍）
   gestureLostTimeout: 0.3,    // 找不到手超過幾秒才算「找不到手」（MediaPipe 偶爾漏掉一兩幀不算）
   gestureNumHands: 4,         // MediaPipe 最多偵測幾隻手（兩位玩家的左手也可能入鏡）
+  gestureDetectErrorTimeout: 2, // 手部偵測連續出錯超過幾秒，就當成手勢失敗、自動改用鍵盤
   // 平滑（One Euro filter）：minCutoff 越小越不抖但越黏；beta 越大，手快速移動時越跟得上
   gestureFilter: { minCutoff: 1.0, beta: 5, dCutoff: 1.0 },
 };
