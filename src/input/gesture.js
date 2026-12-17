@@ -95,3 +95,136 @@ export function assignHands(hands, wasPinching, config) {
     return best;
   });
 }
+
+// ---------- 平滑：One Euro filter ----------
+
+/**
+ * One Euro filter：專門給「手勢、滑鼠」這類輸入用的平滑方法（Casiez 等人，2012）。
+ *
+ * 直覺：一般的平滑（例如移動平均）只有一個強度——調強了不抖但會「黏」（延遲大），調弱了跟得上但會抖。
+ * One Euro 會看手移動得多快來自動調整：
+ *   手慢或靜止 → 強力平滑（截止頻率低），小點不會抖
+ *   手快速移動 → 幾乎不平滑（截止頻率高），小點跟得上，不會延遲
+ *
+ * 計算（每次收到新值 x，距離上次 dt 秒）：
+ *   alpha(cutoff) = 1 / (1 + τ/dt)，τ = 1 / (2π·cutoff)        ← 低通濾波的「這次要信新值多少」
+ *   速度 dx = (x − 上次輸出) / dt，再用 dCutoff 平滑一次得到 dx̂
+ *   cutoff = minCutoff + beta·|dx̂|                              ← 越快，截止頻率越高
+ *   輸出 x̂ = 上次輸出 + alpha(cutoff)·(x − 上次輸出)
+ */
+export class OneEuroFilter {
+  constructor({ minCutoff, beta, dCutoff }) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+    this.reset();
+  }
+
+  /** 清掉記憶：下一個值會原樣輸出（例如剛開始捏住時，不要從舊位置慢慢滑過來） */
+  reset() {
+    this.x = null;   // 上次的輸出
+    this.dx = 0;     // 上次平滑後的速度
+    this.t = null;   // 上次的時間（秒）
+  }
+
+  /** 低通濾波的權重：cutoff 越高、dt 越大，越相信新值 */
+  alpha(cutoff, dt) {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / dt);
+  }
+
+  /**
+   * @param value    新的值
+   * @param tSeconds 這個值的時間（秒）
+   * @returns 平滑後的值
+   */
+  filter(value, tSeconds) {
+    if (this.x === null) {
+      this.x = value;
+      this.t = tSeconds;
+      return value;
+    }
+    const dt = tSeconds - this.t;
+    if (dt <= 0) return this.x; // 同一個時間點收到兩次：沿用上次結果，避免除以 0
+    this.t = tSeconds;
+    const speed = (value - this.x) / dt;
+    this.dx += this.alpha(this.dCutoff, dt) * (speed - this.dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += this.alpha(cutoff, dt) * (value - this.x);
+    return this.x;
+  }
+}
+
+// ---------- 每位玩家的手勢輸入 ----------
+
+/**
+ * 一位玩家的手勢輸入來源。偵測迴圈（handTracker.js）每偵測一次就呼叫 update()，
+ * 遊戲每幀呼叫 read()，拿到的是最新的結果（和鍵盤一樣是輸入層的標準格式）。
+ *
+ * 狀態（status）：
+ *   waiting 還沒偵測過           → pitch 0.5，active false
+ *   pinch   有手、捏住            → 音高跟著手的高度（平滑後）
+ *   open    有手、放開            → 音高停在放開那一刻，仍然 active（可以吹氣、可以命中）
+ *   lost    超過 gestureLostTimeout 秒沒看到手 → active false（判定為沒吹氣，畫面顯示「找不到手」）
+ * 找不到手但還沒超過時間時，什麼都維持原樣（MediaPipe 偶爾漏一兩幀不算）。
+ */
+export class GestureInput {
+  /**
+   * @param config 設定（CONFIG）
+   * @param now    取得目前時間（毫秒）的函式；測試時換成假時鐘
+   */
+  constructor({ config, now = () => performance.now() } = {}) {
+    this.config = config;
+    this.now = now;
+    this.filterer = new OneEuroFilter(config.gestureFilter);
+    this.pitch = 0.5;          // 目前的音高（還沒捏過時在中間）
+    this.pinching = false;     // 現在是不是捏住
+    this.hand = null;          // 最近一次選中的手（給預覽畫點）
+    this.lastSeen = null;      // 最後一次看到手的時間（毫秒）；null ＝ 從沒看過
+  }
+
+  /**
+   * 偵測迴圈每偵測一次呼叫一次。
+   * @param hand 這位玩家這一刻的手 { x, y, ratio }，沒有手時是 null
+   * @param tMs  這次偵測的時間（毫秒）
+   */
+  update(hand, tMs) {
+    this.hand = hand;
+    if (!hand) {
+      // 找不到手太久：放開捏住狀態，手回來重新捏時，平滑會從當下位置重新起算
+      if (this.isLost(tMs)) this.pinching = false;
+      return;
+    }
+    this.lastSeen = tMs;
+    const wasPinching = this.pinching;
+    this.pinching = updatePinch(wasPinching, hand.ratio, this.config);
+    if (this.pinching) {
+      if (!wasPinching) this.filterer.reset(); // 剛捏住：從手現在的位置開始，不要從舊的停住位置滑過去
+      this.pitch = this.filterer.filter(pitchFromY(hand.y, this.config), tMs / 1000);
+    }
+    // 放開時 pitch 不動，小點停在原地
+  }
+
+  /** 距離最後一次看到手，是否已經超過 gestureLostTimeout */
+  isLost(tMs) {
+    return this.lastSeen !== null && tMs - this.lastSeen > this.config.gestureLostTimeout * 1000;
+  }
+
+  /** 給預覽顯示的狀態文字代號 */
+  get status() {
+    if (this.lastSeen === null) return 'waiting';
+    if (this.isLost(this.now())) return 'lost';
+    return this.pinching ? 'pinch' : 'open';
+  }
+
+  /** 輸入層的標準介面：手勢不負責吹氣，breath 固定 0（由 CombinedInput 從別的來源補上） */
+  read() {
+    const status = this.status;
+    if (status === 'lost') this.pinching = false; // 偵測迴圈停了也要放開（不然手回來時平滑不會重新起算）
+    return {
+      breath: 0,
+      pitch: this.pitch,
+      active: status === 'pinch' || status === 'open',
+    };
+  }
+}

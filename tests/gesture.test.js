@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
-import { mirrorX, handPoint, pinchRatio, updatePinch, pitchFromY, assignHands } from '../src/input/gesture.js';
+import { mirrorX, handPoint, pinchRatio, updatePinch, pitchFromY, assignHands, OneEuroFilter, GestureInput } from '../src/input/gesture.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 
@@ -92,4 +92,124 @@ test('assignHands：boundary 改 0.6，x=0.55 的手變成 1P', () => {
 
 test('assignHands：沒有手 → [null, null]', () => {
   assert.deepEqual(assignHands([], [false, false], CONFIG), [null, null]);
+});
+
+// ---------- 平滑（One Euro filter） ----------
+
+const stdDev = xs => {
+  const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+  return Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length);
+};
+
+test('OneEuroFilter：靜止加雜訊，輸出抖動小於輸入的 40%', () => {
+  const f = new OneEuroFilter(CONFIG.gestureFilter);
+  const out = [];
+  for (let i = 0; i < 60; i++) {
+    const o = f.filter(0.5 + (i % 2 ? 0.01 : -0.01), i / 30); // 每秒 30 次，±0.01 的雜訊
+    if (i >= 30) out.push(o);
+  }
+  assert.ok(stdDev(out) < 0.4 * 0.01);
+});
+
+test('OneEuroFilter：0.2 → 0.8 的階梯，0.2 秒內追到 0.06 以內', () => {
+  const f = new OneEuroFilter(CONFIG.gestureFilter);
+  let reached = Infinity;
+  for (let i = 0; i < 90; i++) {
+    const t = i / 30;
+    const o = f.filter(t < 1 ? 0.2 : 0.8, t);
+    if (t >= 1 && Math.abs(o - 0.8) < 0.06) reached = Math.min(reached, t - 1);
+  }
+  assert.ok(reached <= 0.2);
+});
+
+test('OneEuroFilter：reset 後第一個值原樣輸出', () => {
+  const f = new OneEuroFilter(CONFIG.gestureFilter);
+  f.filter(0.2, 0);
+  f.filter(0.2, 0.033);
+  f.reset();
+  assert.equal(f.filter(0.9, 0.066), 0.9);
+});
+
+// ---------- 每位玩家的手勢輸入 ----------
+
+const PINCH = 0.1; // 捏住的比例
+const OPEN = 0.8;  // 放開的比例
+
+function makeInput() {
+  const t = { clock: 0 }; // 毫秒
+  const g = new GestureInput({ config: CONFIG, now: () => t.clock });
+  return { g, t };
+}
+
+test('GestureInput：還沒偵測 → pitch 0.5、active false、waiting', () => {
+  const { g } = makeInput();
+  assert.deepEqual(g.read(), { breath: 0, pitch: 0.5, active: false });
+  assert.equal(g.status, 'waiting');
+});
+
+test('GestureInput：捏住時跟著手（y=0.2 → pitch 1）', () => {
+  const { g } = makeInput();
+  g.update({ x: 0.3, y: 0.2, ratio: PINCH }, 0);
+  const r = g.read();
+  assert.ok(near(r.pitch, 1));
+  assert.equal(r.active, true);
+  assert.equal(g.status, 'pinch');
+});
+
+test('GestureInput：放開後停住，仍 active', () => {
+  const { g, t } = makeInput();
+  g.update({ x: 0.3, y: 0.5, ratio: PINCH }, 0);
+  assert.ok(near(g.read().pitch, 0.5));
+  t.clock = 100;
+  g.update({ x: 0.3, y: 0.2, ratio: OPEN }, 100);
+  const r = g.read();
+  assert.ok(near(r.pitch, 0.5));
+  assert.equal(r.active, true);
+  assert.equal(g.status, 'open');
+});
+
+test('GestureInput：重新捏住時從當下的位置起算，不從舊值滑過去', () => {
+  const { g, t } = makeInput();
+  g.update({ x: 0.3, y: 0.8, ratio: PINCH }, 0);   // pitch 0
+  t.clock = 33;
+  g.update({ x: 0.3, y: 0.8, ratio: OPEN }, 33);   // 放開
+  t.clock = 66;
+  g.update({ x: 0.3, y: 0.2, ratio: PINCH }, 66);  // 在最高處重新捏住
+  assert.ok(near(g.read().pitch, 1));
+});
+
+test('GestureInput：找不到手 0.29 秒仍 active，0.31 秒變 false 並顯示 lost', () => {
+  const { g, t } = makeInput();
+  g.update({ x: 0.3, y: 0.5, ratio: PINCH }, 0);
+  t.clock = 290;
+  g.update(null, 290);
+  assert.equal(g.read().active, true);
+  t.clock = 310;
+  g.update(null, 310);
+  assert.equal(g.read().active, false);
+  assert.equal(g.status, 'lost');
+  assert.equal(g.pinching, false);
+});
+
+test('GestureInput：偵測迴圈停了（之後沒有任何 update），read() 也會變 active false', () => {
+  const { g, t } = makeInput();
+  g.update({ x: 0.3, y: 0.5, ratio: PINCH }, 0);
+  t.clock = 400;
+  assert.equal(g.read().active, false);
+});
+
+test('GestureInput：pinching 給 assignHands 用', () => {
+  const { g, t } = makeInput();
+  g.update({ x: 0.3, y: 0.5, ratio: PINCH }, 0);
+  assert.equal(g.pinching, true);
+  t.clock = 33;
+  g.update({ x: 0.3, y: 0.5, ratio: OPEN }, 33);
+  assert.equal(g.pinching, false);
+});
+
+test('GestureInput：hand 記住最近選中的手（給預覽畫點）', () => {
+  const { g } = makeInput();
+  const h = { x: 0.3, y: 0.5, ratio: PINCH };
+  g.update(h, 0);
+  assert.equal(g.hand, h);
 });
