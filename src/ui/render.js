@@ -9,7 +9,7 @@
 
 import { isBlowing } from '../game/judge.js';
 
-const COLORS = {
+export const COLORS = {
   paper: '#FAF9F6',
   ink: '#1B1830',
   mute: '#6B6684',
