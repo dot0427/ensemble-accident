@@ -14,4 +14,16 @@ export const CONFIG = {
   midiLow: 58,            // pitch 0 對應的 MIDI 音高（A#3）
   midiHigh: 71,           // pitch 1 對應的 MIDI 音高（B4）
   endPadding: 1,          // 最後一個音符結束後，再等幾秒進入結算
+
+  // ---------- 手勢（MediaPipe）：設計見 docs/superpowers/specs/2026-12-18-gesture-pitch-design.md ----------
+  // 座標都是「翻轉後」攝影機畫面的比例（0–1）；捏手指門檻是我的推測，要實測調整
+  gestureBoundary: 0.5,       // 1P／2P 分界線（畫面寬度的比例）：手在左邊算 1P，右邊算 2P
+  gestureRangeTop: 0.2,       // 作用範圍上緣（畫面高度的比例）：手在這裡 ＝ 最高音
+  gestureRangeBottom: 0.8,    // 作用範圍下緣：手在這裡 ＝ 最低音；範圍越小，手移動越少就能跨完整個音域
+  gesturePinchOn: 0.3,        // 捏合比例（指尖距離 ÷ 手掌大小）小於這個值 → 捏住
+  gesturePinchOff: 0.45,      // 捏合比例大於這個值 → 放開（兩個門檻中間維持原狀，避免閃爍）
+  gestureLostTimeout: 0.3,    // 找不到手超過幾秒才算「找不到手」（MediaPipe 偶爾漏掉一兩幀不算）
+  gestureNumHands: 4,         // MediaPipe 最多偵測幾隻手（兩位玩家的左手也可能入鏡）
+  // 平滑（One Euro filter）：minCutoff 越小越不抖但越黏；beta 越大，手快速移動時越跟得上
+  gestureFilter: { minCutoff: 1.0, beta: 5, dCutoff: 1.0 },
 };
