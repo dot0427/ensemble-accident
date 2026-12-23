@@ -1,9 +1,10 @@
 // 畫面座標換算（src/ui/render.js）的測試。執行：node --test tests/
-// drawFrame 本身要在瀏覽器裡看，這裡只測純計算的部分。
+// drawFrame 的樣子要在瀏覽器裡看；這裡測純計算，以及用假的 ctx 檢查畫了哪些文字。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
-import { timeToX, pitchToY } from '../src/ui/render.js';
+import { timeToX, pitchToY, drawFrame } from '../src/ui/render.js';
+import { TWINKLE, buildTimedNotes } from '../src/game/chart.js';
 
 test('timeToX：1P 從左邊緣進來，抵達偵測條（30%）的時刻就是音符時間', () => {
   assert.equal(timeToX(12, 10, 0, 1000, CONFIG), 0);   // 還有 2 秒（leadIn）才到 → 左邊緣
@@ -19,4 +20,23 @@ test('pitchToY：高音在上（20%），低音在下（80%）', () => {
   assert.equal(pitchToY(1, 1000), 200);
   assert.equal(pitchToY(0, 1000), 800);
   assert.equal(pitchToY(0.5, 1000), 500);
+});
+
+/** 假的畫布 ctx：記錄 fillText 寫了什麼，其他繪圖方法都當成什麼都不做 */
+function fakeCtx() {
+  const texts = [];
+  return new Proxy({}, {
+    get: (obj, key) => key === 'texts' ? texts
+      : key === 'fillText' ? (t) => texts.push(t)
+      : key in obj ? obj[key] : () => {},
+    set: (obj, key, v) => { obj[key] = v; return true; },
+  });
+}
+
+test('active 為 false 的玩家，畫面出現「找不到手」；active 為 true 不出現', () => {
+  const notes = buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm);
+  const player = active => ({ last: { breath: 0, pitch: 0.5, active }, lit: [], hitRate: () => 0 });
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1000, height: 600 }, { notesByPlayer: [notes, notes], players: [player(false), player(true)], t: 0, config: CONFIG });
+  assert.equal(ctx.texts.filter(t => t.includes('找不到手')).length, 1);
 });

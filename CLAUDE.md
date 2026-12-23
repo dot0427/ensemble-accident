@@ -12,11 +12,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 目前進度與執行方式
 
-- **遊戲本體**：目前完成到「第 1 步：鍵盤版核心」（判定、命中率、結算，沒有聲音、形狀、角色）。設計見 `docs/superpowers/specs/2026-12-10-core-gameplay-design.md`
+- **遊戲本體**：完成「第 1 步：鍵盤版核心」（判定、命中率、結算）和「手勢控制音高」（MediaPipe，吹氣仍是鍵盤；手勢失敗自動退回鍵盤）。還沒有聲音、形狀、角色、麥克風。設計見 `docs/superpowers/specs/2026-12-10-core-gameplay-design.md`、`docs/superpowers/specs/2026-12-18-gesture-pitch-design.md`
   - 入口 `index.html`：在專案根目錄執行 `python3 -m http.server 8000`，開 `http://localhost:8000/`
-  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面），可調數值都在 `src/game/config.js`
+  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面），可調數值都在 `src/game/config.js`（手勢的分界線、作用範圍、捏手指門檻是 `gesture…` 開頭的值）
+  - 開始畫面可以選音高用手勢或鍵盤；手勢模式下畫面下方有攝影機預覽，顯示分界線、作用範圍和偵測速度（GPU／CPU、每秒幾次、偵測 ms、延遲 ms）
   - 自動測試：專案根目錄執行 `node --test tests/`（Node.js 內建，不用安裝套件）。**要加 `tests/`**，不加的話 Node 會把 `tools/offline_test/offline_test.js` 也當成測試檔
-  - 後續步驟：② 形狀層 → ③ 角色 → ④ 接麥克風和手勢；聲音放在 ① 之後、② 之前
+  - 後續步驟：接麥克風吹氣（下一步再接）、聲音、形狀層、角色；順序由使用者決定（原本是 ② 形狀 → ③ 角色 → ④ 麥克風和手勢，使用者決定先做手勢）
 - 另外有兩個獨立原型：
   - `tools/mic_test.html`：雙麥克風＋低頻吹氣偵測
   - `tools/offline_test/`：離線開啟測試頁（service worker 快取＋MediaPipe＋權限檢查），線上版 <https://dot0427.github.io/ensemble-accident/tools/offline_test/>
