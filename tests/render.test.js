@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
-import { timeToX, pitchToY, drawFrame, visibleTimeRange } from '../src/ui/render.js';
+import { timeToX, pitchToY, drawFrame, visibleTimeRange, COLORS } from '../src/ui/render.js';
 import { buildTrack } from '../src/game/track.js';
 import { TWINKLE, buildTimedNotes } from '../src/game/chart.js';
 
@@ -34,11 +34,14 @@ test('visibleTimeRange：題目從邊緣進來到中央消失', () => {
 function fakeCtx() {
   const texts = [];
   const images = [];
+  const ops = []; // 依序記錄畫了什麼：{ op: 'image' } 或 { op: 'stroke', 當下的線條設定 }
   return new Proxy({}, {
     get: (obj, key) => key === 'texts' ? texts
       : key === 'images' ? images
       : key === 'fillText' ? (t) => texts.push(t)
-      : key === 'drawImage' ? (img) => images.push(img)
+      : key === 'drawImage' ? (img) => { images.push(img); ops.push({ op: 'image' }); }
+      : key === 'stroke' ? () => ops.push({ op: 'stroke', strokeStyle: obj.strokeStyle, lineWidth: obj.lineWidth, lineCap: obj.lineCap })
+      : key === 'ops' ? ops
       : key in obj ? obj[key] : () => {},
     set: (obj, key, v) => { obj[key] = v; return true; },
   });
@@ -79,4 +82,28 @@ test('人物圖還沒載入或載入失敗就不畫，也不出錯', () => {
   assert.equal(ctx.images.length, 0);
   drawFrame(ctx, { width: 1600, height: 900 }, frameState(undefined)); // 沒傳 characters 也可以
   assert.equal(ctx.images.length, 0);
+});
+
+test('題目曲線用平頭：畫面上的灰線不會比判定的範圍長', () => {
+  // 圓頭會在片段兩端各多出半個線寬（約 0.46 秒），玩家看到灰線碰到點就吹，卻被判吹錯時機
+  const ctx = fakeCtx();
+  const view = { width: 1600, height: 900 };
+  const state = frameState([]);
+  state.t = 1; // 第一句正在通過偵測條
+  drawFrame(ctx, view, state);
+  const thickness = 2 * CONFIG.pitchTolerance * 0.6 * view.height;
+  const trackStrokes = ctx.ops.filter(o => o.op === 'stroke' && o.lineWidth === thickness);
+  assert.ok(trackStrokes.length > 0);
+  assert.ok(trackStrokes.every(o => o.lineCap === 'butt'), JSON.stringify(trackStrokes.map(o => o.lineCap)));
+});
+
+test('偵測條畫在人物上面，不會被人物圖擋住', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, frameState([
+    { image: loadedImage, outlet: { x: 232, y: 155 }, mirror: false },
+    { image: loadedImage, outlet: { x: 232, y: 155 }, mirror: true },
+  ]));
+  const lastImage = ctx.ops.map(o => o.op).lastIndexOf('image');
+  const barsAfter = ctx.ops.slice(lastImage).filter(o => o.op === 'stroke' && o.strokeStyle === COLORS.line);
+  assert.ok(barsAfter.length >= 2, `人物之後畫的偵測條：${barsAfter.length} 條`);
 });

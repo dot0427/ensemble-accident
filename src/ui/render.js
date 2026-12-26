@@ -65,19 +65,20 @@ export function visibleTimeRange(t, config) {
  * @param state.t             現在的歌曲時間（秒）
  * @param state.characters    [1P 的人物, 2P 的人物]，每個是 { image, outlet, mirror } 或 null；可以省略
  *
- * 圖層由下到上：底色 → 偵測條和中央虛線 → 人物 → 灰色曲線 → 亮的片段 → 連接線 → 音高點 → 文字
+ * 圖層由下到上：底色 → 中央虛線 → 人物 → 偵測條 → 灰色曲線 → 亮的片段 → 連接線 → 音高點 → 文字
  */
 export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config, characters = [] }) {
   ctx.fillStyle = COLORS.paper;
   ctx.fillRect(0, 0, width, height);
 
-  drawGuides(ctx, width, height, config);
+  drawCenterLine(ctx, width, height);
 
   // 曲線的粗細 ＝ 音高容許範圍的高度：玩家的點落在灰線裡面，就代表音高有對準
   const trackThickness = 2 * config.pitchTolerance * 0.6 * height;
 
   // 人物先畫，曲線才會蓋在人物上面（題目從人物背後流過來）；圖還沒載入的位置是 null
   const placements = players.map((_, i) => drawCharacter(ctx, characters[i], i, { width, height }, config));
+  drawBars(ctx, width, height, config);
 
   players.forEach((player, i) => {
     // 只畫自己那半邊：1P 在左半、2P 在右半（曲線走到中央就消失）
@@ -97,8 +98,20 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
   });
 }
 
-/** 偵測條（兩條直線）和中央碰撞區的虛線 */
-function drawGuides(ctx, width, height, config) {
+/** 中央的虛線（之後兩人色塊相遇的地方） */
+function drawCenterLine(ctx, width, height) {
+  ctx.strokeStyle = COLORS.line;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 8]);
+  ctx.beginPath();
+  ctx.moveTo(width / 2, height * 0.12);
+  ctx.lineTo(width / 2, height * 0.88);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/** 偵測條（兩條直線）：畫在人物上面，人物圖才不會把它擋住 */
+function drawBars(ctx, width, height, config) {
   ctx.strokeStyle = COLORS.line;
   ctx.lineWidth = 2;
   for (const ratio of config.barX) {
@@ -107,12 +120,6 @@ function drawGuides(ctx, width, height, config) {
     ctx.lineTo(ratio * width, height * 0.88);
     ctx.stroke();
   }
-  ctx.setLineDash([6, 8]);
-  ctx.beginPath();
-  ctx.moveTo(width / 2, height * 0.12);
-  ctx.lineTo(width / 2, height * 0.88);
-  ctx.stroke();
-  ctx.setLineDash([]);
 }
 
 /**
@@ -123,7 +130,9 @@ function drawGuides(ctx, width, height, config) {
 function drawTrack(ctx, track, lit, playerIndex, t, view, thickness, config) {
   const [t0, t1] = visibleTimeRange(t, config);
   ctx.lineWidth = thickness;
-  ctx.lineCap = 'round';
+  // 平頭：線的兩端剛好停在時間的邊界。圓頭會在兩端各多出半個線寬（約 0.46 秒），
+  // 灰線會比判定的範圍早出現、晚消失，休止的斷開也會被蓋掉（畫面就不等於判定了）
+  ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
   track.segments.forEach((seg, n) => {
     if (seg.end <= t0 || seg.start >= t1) return; // 整段不在畫面上
