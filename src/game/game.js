@@ -6,7 +6,8 @@
 // AudioContext 是整個遊戲共用的（麥克風也用它），見 src/audio/context.js。
 
 import { getAudioContext } from '../audio/context.js';
-import { buildTimedNotes, songDuration } from './chart.js';
+import { buildTimedNotes } from './chart.js';
+import { buildTrack, trackDuration } from './track.js';
 import { drawFrame } from '../ui/render.js';
 
 export class Game {
@@ -22,9 +23,11 @@ export class Game {
     this.config = config;
     this.players = players;
     this.onFinish = onFinish;
-    this.notesByPlayer = chart.parts.map(part => buildTimedNotes(part, chart.bpm));
-    this.duration = Math.max(...this.notesByPlayer.map(songDuration));
+    // 每位玩家一條題目曲線：音符 → 秒 → 接成連續曲線（見 track.js）
+    this.tracksByPlayer = chart.parts.map(part => buildTrack(buildTimedNotes(part, chart.bpm), config));
+    this.duration = Math.max(...this.tracksByPlayer.map(trackDuration));
     this.view = { width: canvas.clientWidth, height: canvas.clientHeight };
+    this.characters = []; // 人物圖（main.js 載入後用 setCharacters 交進來）
     this.audioCtx = null;
     this.running = false;
     this.frame = this.frame.bind(this); // requestAnimationFrame 呼叫時 this 才會指向這個物件
@@ -35,12 +38,17 @@ export class Game {
     this.view = { width, height };
   }
 
+  /** 人物圖：[1P, 2P]，每個是 { image, outlet, mirror }。圖片可以還沒載入完成，render.js 每幀會檢查 */
+  setCharacters(list) {
+    this.characters = list;
+  }
+
   /** 開始一局（第一次或再玩一次都呼叫這個） */
   async start() {
     this.audioCtx = getAudioContext();
     await this.audioCtx.resume();
     this.startTime = this.audioCtx.currentTime;
-    this.players.forEach((p, i) => p.reset(this.notesByPlayer[i].length));
+    this.players.forEach((p, i) => p.reset(this.tracksByPlayer[i].segments.length));
     this.prevTime = this.songTime();
     if (!this.running) {
       this.running = true;
@@ -57,19 +65,20 @@ export class Game {
   frame() {
     if (!this.running) return;
     const t = this.songTime();
-    this.players.forEach((p, i) => p.update(this.notesByPlayer[i], this.prevTime, t, this.config));
+    this.players.forEach((p, i) => p.update(this.tracksByPlayer[i], this.prevTime, t, this.config));
     this.prevTime = t;
 
     drawFrame(this.ctx, this.view, {
-      notesByPlayer: this.notesByPlayer,
+      tracksByPlayer: this.tracksByPlayer,
       players: this.players,
       t,
       config: this.config,
+      characters: this.characters,
     });
 
     if (t > this.duration + this.config.endPadding) {
       this.running = false;
-      this.onFinish(this.players.map((p, i) => p.hitRate(this.notesByPlayer[i])));
+      this.onFinish(this.players.map((p, i) => p.hitRate(this.tracksByPlayer[i])));
       return;
     }
     requestAnimationFrame(this.frame);

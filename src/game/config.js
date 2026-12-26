@@ -1,10 +1,12 @@
 // 遊戲的所有可調數值都集中在這裡，之後邊玩邊調只要改這個檔案。
 // 每個值的來源與理由見 docs/superpowers/specs/2026-12-10-core-gameplay-design.md
+// 畫面版面（leadIn、barX、pitchTolerance、chartRestGap、character…）見 docs/superpowers/specs/2026-12-27-visual-skeleton-design.md
 
 export const CONFIG = {
-  leadIn: 2,              // 預備時間（秒）：第一個音符從畫面邊緣走到偵測條要多久，也決定捲動速度
-  barX: [0.3, 0.7],       // 偵測條位置（畫面寬度的比例）：[1P, 2P]
-  pitchTolerance: 0.06,   // 音高容許誤差（pitch 0–1 的單位，約 0.8 個半音）
+  leadIn: 3,              // 預備時間（秒）：題目從畫面邊緣走到偵測條要多久，也決定捲動速度（美術規格書「預告約 3 秒」）
+  barX: [0.22, 0.78],     // 偵測條位置（畫面寬度的比例）：[1P, 2P]，也是樂器出口的位置；往外放，讓亮的片段從出口到中央有空間
+  pitchTolerance: 0.10,   // 音高容許誤差（pitch 0–1 的單位，約 1.3 個半音；美術規格書「±10% 全行程」）
+  trackLineWidth: 0.035,  // 灰色曲線畫多粗（舞台高的比例）。故意比判定範圍（2 × 0.10 × 0.6 ＝ 0.12）細：點在線上一定算對準，差一點點也算
   breathThreshold: 50,    // 吹氣門檻（breath 0–100）：大於等於這個值才算有吹氣
   maxDt: 0.1,             // 一幀最多補算幾秒：切換分頁回來時，不會一次灌進一大段
   // 鍵盤 上／下：音高停在「格子」上。點一下跳一格；按住超過 repeatDelay 秒後，每 repeatInterval 秒自動再跳一格
@@ -14,6 +16,16 @@ export const CONFIG = {
   midiLow: 58,            // pitch 0 對應的 MIDI 音高（A#3）
   midiHigh: 71,           // pitch 1 對應的 MIDI 音高（B4）
   endPadding: 1,          // 最後一個音符結束後，再等幾秒進入結算
+  chartRestGap: 0.3,      // 兩個音的空隙超過幾秒算休止（曲線斷開）；不超過就用滑音接起來（見 track.js）
+  characterHeight: 0.62,  // 人物高度（舞台高的比例），兩人一樣高
+  characterFootY: 0.96,   // 人物腳底的位置（舞台高的比例）
+  characterGap: 0.035,    // 樂器出口離偵測條多遠（舞台寬的比例），人物往外站，身體才不會擋到偵測條附近；連接線從出口連到偵測條上的音高點
+  // 人物圖：[1P, 2P]。outlet 是樂器出口在「原圖」的像素座標（翻轉前），連接線從這一點連到音高點。
+  // 出口是 Claude 看圖估的，在瀏覽器裡對準樂器再微調；換圖要重新量（見 assets/characters/README.md）
+  characters: [
+    { src: 'assets/characters/recorder-player.png', outlet: { x: 232, y: 155 }, mirror: false }, // 1P：直笛下端
+    { src: 'assets/characters/sax-player.png', outlet: { x: 240, y: 245 }, mirror: true },       // 2P：薩克斯風喇叭口，翻轉成面向左
+  ],
 
   // ---------- 手勢（MediaPipe）：設計見 docs/superpowers/specs/2026-12-18-gesture-pitch-design.md ----------
   // 座標都是「翻轉後」攝影機畫面的比例（0–1）；捏手指門檻是我的推測，要實測調整
