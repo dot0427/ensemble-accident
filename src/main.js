@@ -14,6 +14,7 @@ import { loadMicSetup, saveMicSetup } from './input/breath.js';
 import { Preview } from './ui/preview.js';
 import { MicSetupScreen } from './ui/micSetupScreen.js';
 import { pickRoast } from './ui/roast.js';
+import { fitStage } from './ui/layout.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage');
@@ -65,18 +66,21 @@ window.__tracker = tracker;
 window.__mics = micManager;
 
 // ---------- 畫布大小 ----------
+// 畫布是固定 16:9 的舞台：在視窗裡放得下的最大 16:9 長方形，置中（fitStage，見 layout.js）。
+// 視窗比例不同時，多出來的地方露出 body 的底色（和畫布底色一樣），畫面不會被拉伸。
 // 高解析度螢幕（devicePixelRatio > 1）要把畫布的實際像素放大，畫起來才不會糊；
 // 再用 setTransform 縮回來，讓 render.js 可以一律用 CSS 像素計算
 function resize() {
   const dpr = window.devicePixelRatio || 1;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  canvas.style.width = w + 'px';
-  canvas.style.height = h + 'px';
+  const stage = fitStage(window.innerWidth, window.innerHeight);
+  canvas.width = Math.round(stage.width * dpr);
+  canvas.height = Math.round(stage.height * dpr);
+  canvas.style.left = stage.x + 'px';
+  canvas.style.top = stage.y + 'px';
+  canvas.style.width = stage.width + 'px';
+  canvas.style.height = stage.height + 'px';
   canvas.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
-  game.setView(w, h);
+  game.setView(stage.width, stage.height);
 }
 resize();
 window.addEventListener('resize', resize);

@@ -14,7 +14,7 @@ import { sampleTrack } from '../game/track.js';
 const SAMPLE_STEP = 1 / 60;
 
 export const COLORS = {
-  paper: '#FAF9F6',
+  paper: '#FAF4F1', // 從角色設定圖的背景取色（和 index.html 的 --paper 一樣）
   ink: '#1B1830',
   mute: '#6B6684',
   line: '#D8D3C8',

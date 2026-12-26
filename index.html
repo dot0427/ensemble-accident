@@ -8,10 +8,11 @@
 <link rel="icon" href="data:,">
 <style>
   /* 配色沿用 tools/ 的測試頁，之後換正式風格 */
-  :root { --ink:#1B1830; --paper:#FAF9F6; --coral:#FF6B4A; --line:#D8D3C8; --mute:#6B6684; --p1:#6B5BD2; --p2:#D2384A; }
+  :root { --ink:#1B1830; --paper:#FAF4F1; --coral:#FF6B4A; --line:#D8D3C8; --mute:#6B6684; --p1:#6B5BD2; --p2:#D2384A; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; overflow:hidden; background:var(--paper); color:var(--ink); font:16px/1.6 "PingFang TC","Microsoft JhengHei",sans-serif; }
   canvas { display:block; }
+  #stage { position:absolute; } /* 16:9 舞台：位置和大小由 main.js 的 resize() 設定 */
 
   /* 開始畫面、結算畫面：蓋在畫布上面 */
   /* align-items:safe center：內容比畫面高時改成靠上對齊並可以捲動，標題不會被擠出畫面頂端 */
