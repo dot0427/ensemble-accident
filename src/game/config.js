@@ -19,7 +19,8 @@ export const CONFIG = {
   chartRestGap: 0.3,      // 兩個音的空隙超過幾秒算休止（曲線斷開）；不超過就用滑音接起來（見 track.js）
   characterHeight: 0.62,  // 人物高度（舞台高的比例），兩人一樣高
   characterFootY: 0.96,   // 人物腳底的位置（舞台高的比例）
-  // 人物圖：[1P, 2P]。outlet 是樂器出口在「原圖」的像素座標（翻轉前），偵測條和連接線會對準這一點。
+  characterGap: 0.035,    // 樂器出口離偵測條多遠（舞台寬的比例），人物往外站，身體才不會擋到偵測條附近；連接線從出口連到偵測條上的音高點
+  // 人物圖：[1P, 2P]。outlet 是樂器出口在「原圖」的像素座標（翻轉前），連接線從這一點連到音高點。
   // 出口是 Claude 看圖估的，在瀏覽器裡對準樂器再微調；換圖要重新量（見 assets/characters/README.md）
   characters: [
     { src: 'assets/characters/recorder-player.png', outlet: { x: 232, y: 155 }, mirror: false }, // 1P：直笛下端

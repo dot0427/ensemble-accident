@@ -191,7 +191,7 @@ function drawCharacter(ctx, character, playerIndex, view, config) {
 
 /**
  * 從樂器出口連到音高點的細線（美術規格書的「平滑連接段」）。
- * 出口和音高點都在偵測條上，所以用一條往中央微彎的曲線，看起來像從樂器吹出來。
+ * 出口在偵測條外側一點（人物往外站，見 layout.js），音高點在偵測條上，中間用一條往中央微彎的曲線接起來。
  */
 function drawConnector(ctx, place, player, playerIndex, width, height, config) {
   const x = config.barX[playerIndex] * width;

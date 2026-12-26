@@ -20,7 +20,7 @@ test('寬高是 0 不會出現 NaN', () => {
 });
 
 const view = { width: 1600, height: 900 };
-const cfg = { characterHeight: 0.62, characterFootY: 0.96 };
+const cfg = { characterHeight: 0.62, characterFootY: 0.96, characterGap: 0 };
 const man = { imageWidth: 328, imageHeight: 774, outlet: { x: 232, y: 155 }, mirror: false };
 const near = (a, b) => Math.abs(a - b) < 1e-9;
 
@@ -39,4 +39,27 @@ test('placeCharacter：翻轉時用翻過來的出口位置', () => {
   const p = placeCharacter({ ...man, mirror: true }, 0.78, view, cfg);
   assert.ok(near(p.outletX, 1248));
   assert.ok(near(p.x + (328 - 232) * 558 / 774, 1248));
+});
+
+test('placeCharacter：characterGap 讓人物往外站（1P 往左、2P 往右）', () => {
+  const gapCfg = { ...cfg, characterGap: 0.035 };
+  const left = placeCharacter(man, 0.22, view, gapCfg);
+  assert.ok(near(left.outletX, (0.22 - 0.035) * 1600));
+  assert.ok(near(left.x + 232 * 558 / 774, left.outletX));
+  const right = placeCharacter({ ...man, mirror: true }, 0.78, view, gapCfg);
+  assert.ok(near(right.outletX, (0.78 + 0.035) * 1600));
+  assert.ok(near(right.x + (328 - 232) * 558 / 774, right.outletX));
+});
+
+test('設定值：人物身體不會碰到偵測條', async () => {
+  // 原圖量到的不透明範圍：男生最右邊 x=285、女生最右邊 x=270（翻轉前）
+  const { CONFIG } = await import('../src/game/config.js');
+  const stage = { width: 1600, height: 900 };
+  const [p1, p2] = CONFIG.characters;
+  const man1 = placeCharacter({ imageWidth: 328, imageHeight: 774, outlet: p1.outlet, mirror: p1.mirror }, CONFIG.barX[0], stage, CONFIG);
+  const scale1 = man1.height / 774;
+  assert.ok(man1.x + 285 * scale1 < CONFIG.barX[0] * stage.width, '1P 的身體越過偵測條');
+  const woman = placeCharacter({ imageWidth: 320, imageHeight: 814, outlet: p2.outlet, mirror: p2.mirror }, CONFIG.barX[1], stage, CONFIG);
+  const scale2 = woman.height / 814;
+  assert.ok(woman.x + (320 - 270) * scale2 > CONFIG.barX[1] * stage.width, '2P 的身體越過偵測條');
 });

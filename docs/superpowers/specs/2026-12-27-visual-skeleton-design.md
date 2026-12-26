@@ -19,7 +19,7 @@
 - **灰色連續曲線**取代灰色音符條：相鄰的音之間平滑滑過去，休止的地方斷開
 - 判定改成「這一刻曲線在哪個高度」，滑音段也算；**核心規則不變**（有吹氣，而且音高點碰到題目才亮）
 - 吹對的片段先用玩家顏色的粗線蓋在曲線上（第 3 步會換成低多邊形色塊）
-- 偵測條固定在樂器出口那一條直線上；樂器出口和音高點之間畫一條細線連起來
+- 偵測條固定在樂器出口旁邊（人物往外站 `characterGap`，使用者 2026-12-27 看過畫面後決定，身體才不會擋到偵測條附近）；樂器出口和音高點之間畫一條細線連起來
 
 ### 不做的事
 
@@ -145,7 +145,7 @@ tests/track.test.js、tests/layout.test.js；judge、player、render、chart 的
   - 選 3/4 側面版本是 Claude 的決定：規格書要求兩人面向中央，正面版本看起來是對著觀眾
 - 大小：兩人畫成**一樣的高度** `characterHeight: 0.62`（舞台高的比例），腳底在 `characterFootY: 0.96`
 - 樂器出口：在 `config.js` 記每張圖的出口位置（**原圖的像素座標**，翻轉前），實作時對著圖量：直笛是笛子的下端、薩克斯風是喇叭口中心
-- 擺放：`placeCharacter(image, outlet, { barX, mirror, ... }, stage) → { x, y, width, height, outletX, outletY }`：依高度等比例縮放，水平位置讓**出口剛好落在偵測條上**（翻轉時先翻再算）。`render.js` 照這個結果畫圖
+- 擺放：`placeCharacter(image, outlet, { barX, mirror, ... }, stage) → { x, y, width, height, outletX, outletY }`：依高度等比例縮放，水平位置讓**出口落在偵測條外側 `characterGap`（0.035 個舞台寬）**：1P 往左、2P 往右（翻轉時先翻再算）。原本是出口剛好在偵測條上，但人物身體比出口更靠中間（男生多約 53 px、女生約 30 px，原圖像素），會擋住偵測條附近的灰線，所以往外移；有測試確認兩人身體都不會越過偵測條。`render.js` 照這個結果畫圖
 - 圖片路徑用相對於 `index.html` 的 `assets/characters/…`，在 `main.js` 用 `new Image()` 載入，載入好後交給 `drawFrame`（`render.js` 不自己載圖，才能在 Node 測試）
 - 人物圖還沒載入完成（或載入失敗）時不畫人物，其他照常（遊戲照樣能玩；載入失敗時在 Console 警告一次）
 
@@ -189,6 +189,7 @@ tests/track.test.js、tests/layout.test.js；judge、player、render、chart 的
 | `chartRestGap` | — | 0.3 | 兩個音的空隙超過幾秒算休止（斷開） |
 | `characterHeight` | — | 0.62 | 人物高度（舞台高的比例） |
 | `characterFootY` | — | 0.96 | 人物腳底的位置（舞台高的比例） |
+| `characterGap` | — | 0.035 | 樂器出口離偵測條多遠（舞台寬的比例），人物往外站 |
 | `characters` | — | `[{ src, outlet: { x, y }, mirror: false }, { …, mirror: true }]` | 人物圖檔、出口座標（原圖像素）、要不要翻轉 |
 
 ## 測試
