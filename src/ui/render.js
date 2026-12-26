@@ -9,6 +9,7 @@
 
 import { isBlowing } from '../game/judge.js';
 import { sampleTrack } from '../game/track.js';
+import { placeCharacter } from './layout.js';
 
 // 畫曲線時每隔幾秒取樣一個點（1/60 秒：捲動一幀大約走這麼多，線看起來是平滑的）
 const SAMPLE_STEP = 1 / 60;
@@ -62,8 +63,11 @@ export function visibleTimeRange(t, config) {
  * @param state.tracksByPlayer [1P 的題目曲線, 2P 的題目曲線]（見 track.js）
  * @param state.players       [Player, Player]
  * @param state.t             現在的歌曲時間（秒）
+ * @param state.characters    [1P 的人物, 2P 的人物]，每個是 { image, outlet, mirror } 或 null；可以省略
+ *
+ * 圖層由下到上：底色 → 偵測條和中央虛線 → 人物 → 灰色曲線 → 亮的片段 → 連接線 → 音高點 → 文字
  */
-export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config }) {
+export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config, characters = [] }) {
   ctx.fillStyle = COLORS.paper;
   ctx.fillRect(0, 0, width, height);
 
@@ -72,19 +76,24 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
   // 曲線的粗細 ＝ 音高容許範圍的高度：玩家的點落在灰線裡面，就代表音高有對準
   const trackThickness = 2 * config.pitchTolerance * 0.6 * height;
 
+  // 人物先畫，曲線才會蓋在人物上面（題目從人物背後流過來）；圖還沒載入的位置是 null
+  const placements = players.map((_, i) => drawCharacter(ctx, characters[i], i, { width, height }, config));
+
   players.forEach((player, i) => {
-    const track = tracksByPlayer[i];
     // 只畫自己那半邊：1P 在左半、2P 在右半（曲線走到中央就消失）
     ctx.save();
     ctx.beginPath();
     ctx.rect(i === 0 ? 0 : width / 2, 0, width / 2, height);
     ctx.clip();
-    drawTrack(ctx, track, player.lit, i, t, { width, height }, trackThickness, config);
+    drawTrack(ctx, tracksByPlayer[i], player.lit, i, t, { width, height }, trackThickness, config);
     ctx.restore();
+  });
 
+  players.forEach((player, i) => {
+    if (placements[i]) drawConnector(ctx, placements[i], player, i, width, height, config);
     drawPlayerDot(ctx, player, i, width, height, config);
     drawLostHint(ctx, player, i, width, height, config);
-    drawHitRate(ctx, player, track, i, width);
+    drawHitRate(ctx, player, tracksByPlayer[i], i, width);
   });
 }
 
@@ -143,6 +152,48 @@ function strokeTrackPart(ctx, track, seg, from, to, playerIndex, t, view, config
   ctx.moveTo(...point(a));
   for (let time = a + SAMPLE_STEP; time < b; time += SAMPLE_STEP) ctx.lineTo(...point(time));
   ctx.lineTo(...point(b)); // 最後一點補在結尾
+  ctx.stroke();
+}
+
+/**
+ * 畫一位玩家的人物圖。圖片還沒載入完成或載入失敗（naturalWidth 是 0）就不畫，回傳 null。
+ * @param character { image, outlet, mirror } 或 null
+ * @returns 擺放位置（見 layout.js 的 placeCharacter），沒畫就是 null
+ */
+function drawCharacter(ctx, character, playerIndex, view, config) {
+  const image = character?.image;
+  if (!image || !image.complete || !image.naturalWidth) return null;
+  const place = placeCharacter(
+    { imageWidth: image.naturalWidth, imageHeight: image.naturalHeight, outlet: character.outlet, mirror: character.mirror },
+    config.barX[playerIndex], view, config,
+  );
+  ctx.save();
+  if (character.mirror) {
+    // 左右翻轉：把原點移到圖的右邊，再把 x 軸反過來畫
+    ctx.translate(place.x + place.width, place.y);
+    ctx.scale(-1, 1);
+    ctx.drawImage(image, 0, 0, place.width, place.height);
+  } else {
+    ctx.drawImage(image, place.x, place.y, place.width, place.height);
+  }
+  ctx.restore();
+  return place;
+}
+
+/**
+ * 從樂器出口連到音高點的細線（美術規格書的「平滑連接段」）。
+ * 出口和音高點都在偵測條上，所以用一條往中央微彎的曲線，看起來像從樂器吹出來。
+ */
+function drawConnector(ctx, place, player, playerIndex, width, height, config) {
+  const x = config.barX[playerIndex] * width;
+  const y = pitchToY(player.last.pitch, height);
+  const bend = (playerIndex === 0 ? 1 : -1) * 0.03 * width; // 1P 往右彎、2P 往左彎（都是往中央）
+  ctx.beginPath();
+  ctx.moveTo(place.outletX, place.outletY);
+  ctx.quadraticCurveTo((place.outletX + x) / 2 + bend, (place.outletY + y) / 2, x, y);
+  ctx.strokeStyle = COLORS.player[playerIndex];
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
   ctx.stroke();
 }
 

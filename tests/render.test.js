@@ -33,9 +33,12 @@ test('visibleTimeRange：題目從邊緣進來到中央消失', () => {
 /** 假的畫布 ctx：記錄 fillText 寫了什麼，其他繪圖方法都當成什麼都不做 */
 function fakeCtx() {
   const texts = [];
+  const images = [];
   return new Proxy({}, {
     get: (obj, key) => key === 'texts' ? texts
+      : key === 'images' ? images
       : key === 'fillText' ? (t) => texts.push(t)
+      : key === 'drawImage' ? (img) => images.push(img)
       : key in obj ? obj[key] : () => {},
     set: (obj, key, v) => { obj[key] = v; return true; },
   });
@@ -47,4 +50,33 @@ test('active 為 false 的玩家，畫面出現「找不到手」；active 為 t
   const ctx = fakeCtx();
   drawFrame(ctx, { width: 1000, height: 600 }, { tracksByPlayer: [track, track], players: [player(false), player(true)], t: 0, config: CONFIG });
   assert.equal(ctx.texts.filter(t => t.includes('找不到手')).length, 1);
+});
+
+/** drawFrame 需要的最少狀態：兩條曲線、兩位不動的玩家 */
+function frameState(characters) {
+  const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
+  const player = { last: { breath: 0, pitch: 0.5, active: true }, lit: track.segments.map(() => []), hitRate: () => 0 };
+  return { tracksByPlayer: [track, track], players: [player, player], t: 0, config: CONFIG, characters };
+}
+const loadedImage = { complete: true, naturalWidth: 328, naturalHeight: 774 };
+
+test('人物圖載入好了才畫', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, frameState([
+    { image: loadedImage, outlet: { x: 232, y: 155 }, mirror: false },
+    { image: loadedImage, outlet: { x: 232, y: 155 }, mirror: true },
+  ]));
+  assert.equal(ctx.images.length, 2);
+});
+
+test('人物圖還沒載入或載入失敗就不畫，也不出錯', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, frameState([
+    { image: { complete: false, naturalWidth: 0, naturalHeight: 0 }, outlet: { x: 0, y: 0 }, mirror: false },
+    { image: { complete: true, naturalWidth: 0, naturalHeight: 0 }, outlet: { x: 0, y: 0 }, mirror: true },
+    null,
+  ]));
+  assert.equal(ctx.images.length, 0);
+  drawFrame(ctx, { width: 1600, height: 900 }, frameState(undefined)); // 沒傳 characters 也可以
+  assert.equal(ctx.images.length, 0);
 });

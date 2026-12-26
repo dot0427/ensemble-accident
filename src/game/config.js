@@ -16,6 +16,14 @@ export const CONFIG = {
   midiHigh: 71,           // pitch 1 對應的 MIDI 音高（B4）
   endPadding: 1,          // 最後一個音符結束後，再等幾秒進入結算
   chartRestGap: 0.3,      // 兩個音的空隙超過幾秒算休止（曲線斷開）；不超過就用滑音接起來（見 track.js）
+  characterHeight: 0.62,  // 人物高度（舞台高的比例），兩人一樣高
+  characterFootY: 0.96,   // 人物腳底的位置（舞台高的比例）
+  // 人物圖：[1P, 2P]。outlet 是樂器出口在「原圖」的像素座標（翻轉前），偵測條和連接線會對準這一點。
+  // 出口是 Claude 看圖估的，在瀏覽器裡對準樂器再微調；換圖要重新量（見 assets/characters/README.md）
+  characters: [
+    { src: 'assets/characters/recorder-player.png', outlet: { x: 232, y: 155 }, mirror: false }, // 1P：直笛下端
+    { src: 'assets/characters/sax-player.png', outlet: { x: 240, y: 245 }, mirror: true },       // 2P：薩克斯風喇叭口，翻轉成面向左
+  ],
 
   // ---------- 手勢（MediaPipe）：設計見 docs/superpowers/specs/2026-12-18-gesture-pitch-design.md ----------
   // 座標都是「翻轉後」攝影機畫面的比例（0–1）；捏手指門檻是我的推測，要實測調整

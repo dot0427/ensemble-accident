@@ -10,3 +10,23 @@ export function fitStage(windowWidth, windowHeight) {
   const height = width * 9 / 16;
   return { x: (windowWidth - width) / 2, y: (windowHeight - height) / 2, width, height };
 }
+
+/**
+ * 人物圖要畫在哪裡：兩人畫成一樣高，水平位置讓「樂器出口」剛好落在偵測條上。
+ * @param character  { imageWidth, imageHeight, outlet: { x, y }（原圖像素、翻轉前）, mirror: 要不要左右翻轉 }
+ * @param barRatio   偵測條位置（舞台寬的比例，config.barX[i]）
+ * @param view       舞台大小 { width, height }
+ * @param config     用到 characterHeight、characterFootY（舞台高的比例）
+ * @returns {{ x, y, width, height, outletX, outletY }} 圖的左上角和大小（已縮放），以及出口在舞台上的位置
+ */
+export function placeCharacter({ imageWidth, imageHeight, outlet, mirror }, barRatio, view, config) {
+  const height = config.characterHeight * view.height;
+  const scale = height / imageHeight;
+  const width = imageWidth * scale;
+  // 出口離圖片左邊多遠（縮放後）；翻轉時圖片左右顛倒，出口也跟著換到另一邊
+  const outletFromLeft = (mirror ? imageWidth - outlet.x : outlet.x) * scale;
+  const outletX = barRatio * view.width;
+  const x = outletX - outletFromLeft;
+  const y = config.characterFootY * view.height - height;
+  return { x, y, width, height, outletX, outletY: y + outlet.y * scale };
+}

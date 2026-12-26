@@ -27,6 +27,7 @@ export class Game {
     this.tracksByPlayer = chart.parts.map(part => buildTrack(buildTimedNotes(part, chart.bpm), config));
     this.duration = Math.max(...this.tracksByPlayer.map(trackDuration));
     this.view = { width: canvas.clientWidth, height: canvas.clientHeight };
+    this.characters = []; // 人物圖（main.js 載入後用 setCharacters 交進來）
     this.audioCtx = null;
     this.running = false;
     this.frame = this.frame.bind(this); // requestAnimationFrame 呼叫時 this 才會指向這個物件
@@ -35,6 +36,11 @@ export class Game {
   /** 視窗大小改變時由 main.js 呼叫（單位：CSS 像素） */
   setView(width, height) {
     this.view = { width, height };
+  }
+
+  /** 人物圖：[1P, 2P]，每個是 { image, outlet, mirror }。圖片可以還沒載入完成，render.js 每幀會檢查 */
+  setCharacters(list) {
+    this.characters = list;
   }
 
   /** 開始一局（第一次或再玩一次都呼叫這個） */
@@ -67,6 +73,7 @@ export class Game {
       players: this.players,
       t,
       config: this.config,
+      characters: this.characters,
     });
 
     if (t > this.duration + this.config.endPadding) {

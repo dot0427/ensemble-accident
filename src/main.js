@@ -57,6 +57,15 @@ const players = [new Player(0, keyboards[0]), new Player(1, keyboards[1])];
 
 const game = new Game({ canvas, chart: TWINKLE, config: CONFIG, players, onFinish: showResults });
 
+// 人物圖：照 config 的 characters 載入（路徑相對於 index.html）。
+// 不用等載入完成：render.js 每幀檢查圖片好了沒，還沒好就先不畫人物，遊戲照常進行
+game.setCharacters(CONFIG.characters.map(({ src, outlet, mirror }) => {
+  const image = new Image();
+  image.onerror = () => console.warn('人物圖載入失敗：' + src);
+  image.src = src;
+  return { image, outlet, mirror };
+}));
+
 const tracker = new HandTracker({ inputs: gestures, config: CONFIG, onError: onGestureError, onChange: showGestureStatus });
 const preview = new Preview({ canvas: $('preview'), tracker, inputs: gestures, config: CONFIG });
 const micManager = new MicManager({ inputs: mics, config: CONFIG, onError: onMicError, onChange: showMicStatus });
