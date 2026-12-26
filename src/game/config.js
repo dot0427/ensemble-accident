@@ -27,4 +27,13 @@ export const CONFIG = {
   gestureDetectErrorTimeout: 2, // 手部偵測連續出錯超過幾秒，就當成手勢失敗、自動改用鍵盤
   // 平滑（One Euro filter）：minCutoff 越小越不抖但越黏；beta 越大，手快速移動時越跟得上
   gestureFilter: { minCutoff: 1.0, beta: 5, dCutoff: 1.0 },
+
+  // ---------- 麥克風吹氣：設計見 docs/superpowers/specs/2026-12-23-mic-breath-design.md ----------
+  micLowpassHz: 250,          // 低通濾波截止頻率（Hz）：只看吹氣的低頻風聲，不看整體音量
+  micCalibrateSeconds: 2,     // 量底噪要安靜幾秒
+  micThresholdMargin: 15,     // 門檻 ＝ 底噪 ＋ 這麼多 dB（沒驗證過，要實測）
+  micMinThreshold: -60,       // 門檻最低不低於這個 dB（麥克風幾乎完全安靜時，避免任何雜訊都算吹氣）
+  micBreathScale: 2.5,        // 每高出門檻 1 dB，breath 加多少（門檻 ＝ 50，高 20 dB ＝ 100）
+  micAssignHoldSeconds: 0.3,  // 分配 1P／2P 時，要連續吹超過門檻幾秒才算
+  micWeakBlowMargin: 6,       // 試吹最大音量比門檻高不到這麼多 dB 時，提示「收音太小聲」
 };
