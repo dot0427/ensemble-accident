@@ -1,2 +1,5 @@
 # macOS 系統檔
 .DS_Store
+
+# 視覺草圖、計畫執行的暫存資料夾（superpowers）
+.superpowers/
