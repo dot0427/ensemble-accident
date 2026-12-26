@@ -50,6 +50,25 @@
   select[hidden], [hidden] { display:none !important; }
   .status { min-height:1.6em; color:var(--mute); margin:0 0 16px; }
 
+  /* 小按鈕（設定麥克風、重來、取消）：白底，跟主要按鈕區分 */
+  button.small { font-size:15px; padding:4px 14px; background:#fff; color:var(--ink); border:1px solid var(--line); border-radius:8px; }
+  button:disabled { opacity:.4; cursor:default; }
+
+  /* 麥克風設定畫面的音量條（樣式沿用 tools/mic_test.html） */
+  .levels { display:grid; gap:10px; margin:0 0 20px; text-align:left; width:min(560px, 90vw); }
+  .level { background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 14px; }
+  .level .name { display:flex; justify-content:space-between; gap:12px; font-size:14px; color:var(--mute); }
+  .level .who { color:var(--ink); margin-right:6px; }
+  .bar { height:14px; background:#EEEBE3; border-radius:7px; overflow:hidden; position:relative; margin-top:4px; }
+  .bar > i { display:block; height:100%; width:0; background:var(--mute); }
+  .bar.p1 > i { background:var(--p1); }
+  .bar.p2 > i { background:var(--p2); }
+  .mark { position:absolute; top:0; bottom:0; width:2px; background:var(--ink); }
+  .weak { color:var(--coral); font-size:14px; margin-top:4px; }
+  .buttons { display:flex; gap:12px; justify-content:center; align-items:center; }
+  /* 設定畫面蓋在開始畫面上：用不透明的底色，下面的開始畫面才不會透出來 */
+  #micSetupScreen { background:var(--paper); }
+
   /* 遊戲中的提示（例如手勢失敗改用鍵盤），畫面上方中間，3 秒後消失 */
   #toast { position:fixed; top:56px; left:50%; transform:translateX(-50%); z-index:20; background:var(--ink); color:#fff; padding:10px 20px; border-radius:10px; }
 </style>
@@ -72,23 +91,46 @@
         <label><input type="radio" name="pitchMode" value="keyboard"> 鍵盤</label>
         <select id="cameraSelect" hidden aria-label="攝影機"></select>
       </div>
+      <div class="mode">
+        <span>吹氣：</span>
+        <label><input type="radio" name="breathMode" value="mic"> 麥克風</label>
+        <label><input type="radio" name="breathMode" value="keyboard"> 鍵盤</label>
+        <button type="button" id="btnMicSetup" class="small">設定麥克風</button>
+      </div>
       <p class="status" id="gestureStatus"></p>
+      <p class="status" id="micStatus"></p>
       <div class="keys">
         <div class="card p1">
           <h2>1P（左邊）</h2>
           <div class="help-keyboard"><kbd>W</kbd> <kbd>S</kbd> 調音高</div>
           <div class="help-gesture" hidden>右手捏住 拇指＋食指，上下移動調音高</div>
-          <div><kbd>空白鍵</kbd> 按住吹氣</div>
+          <div class="help-breath-keyboard"><kbd>空白鍵</kbd> 按住吹氣</div>
+          <div class="help-breath-mic" hidden>對著麥克風吹氣</div>
         </div>
         <div class="card p2">
           <h2>2P（右邊）</h2>
           <div class="help-keyboard"><kbd>↑</kbd> <kbd>↓</kbd> 調音高</div>
           <div class="help-gesture" hidden>右手捏住 拇指＋食指，上下移動調音高</div>
-          <div><kbd>Enter</kbd> 按住吹氣</div>
+          <div class="help-breath-keyboard"><kbd>Enter</kbd> 按住吹氣</div>
+          <div class="help-breath-mic" hidden>對著麥克風吹氣</div>
         </div>
       </div>
       <button id="btnStart">開始</button>
-      <p class="hint">按住吹氣鍵，並讓圓點落在音符條裡，音符才會亮。</p>
+      <p class="hint" id="titleHint">按住吹氣鍵，並讓圓點落在音符條裡，音符才會亮。</p>
+    </div>
+  </div>
+
+  <!-- 麥克風設定畫面（蓋在開始畫面上，由 src/ui/micSetupScreen.js 控制） -->
+  <div class="overlay" id="micSetupScreen" hidden>
+    <div class="panel">
+      <h1>麥克風設定</h1>
+      <p class="sub" id="micSetupPrompt"></p>
+      <div class="levels" id="micSetupLevels"></div>
+      <div class="buttons">
+        <button type="button" id="btnMicRetry" class="small">重來</button>
+        <button type="button" id="btnMicCancel" class="small">取消</button>
+        <button type="button" id="btnMicDone">完成</button>
+      </div>
     </div>
   </div>
 

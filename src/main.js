@@ -1,5 +1,5 @@
 // 進入點：把頁面上的元素、輸入來源、玩家、遊戲接在一起。
-// 遊戲規則不在這裡，這裡只處理「畫面切換」「畫布大小」和「音高用手勢還是鍵盤」。
+// 遊戲規則不在這裡，這裡只處理「畫面切換」「畫布大小」「音高用手勢還是鍵盤」「吹氣用麥克風還是鍵盤」。
 
 import { CONFIG } from './game/config.js';
 import { TWINKLE, semitonePitches, partPitches } from './game/chart.js';
@@ -7,14 +7,32 @@ import { Player } from './game/player.js';
 import { Game } from './game/game.js';
 import { KeyboardInput, P1_KEYS, P2_KEYS } from './input/keyboard.js';
 import { GestureInput } from './input/gesture.js';
-import { CombinedInput } from './input/combine.js';
+import { pickInput } from './input/combine.js';
 import { HandTracker } from './input/handTracker.js';
+import { MicInput, MicManager } from './input/mic.js';
+import { loadMicSetup, saveMicSetup } from './input/breath.js';
 import { Preview } from './ui/preview.js';
+import { MicSetupScreen } from './ui/micSetupScreen.js';
 import { pickRoast } from './ui/roast.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage');
 const CAMERA_KEY = 'ensemble.cameraId'; // localStorage：記住上次選的攝影機
+
+/**
+ * 攝影機選擇和麥克風設定存在 localStorage。瀏覽器封鎖網站資料時，光是讀 window.localStorage 就會丟例外，
+ * 這時改用一個「什麼都不記」的替代品：讀到的永遠是沒有設定，寫入時丟例外（saveMicSetup 會回傳 false）。
+ */
+function safeStorage() {
+  try {
+    const storage = window.localStorage;
+    storage.getItem('ensemble.test');
+    return storage;
+  } catch {
+    return { getItem: () => null, setItem: () => { throw new Error('瀏覽器不允許儲存'); } };
+  }
+}
+const storage = safeStorage();
 
 /** 鍵盤音高可以停的格子：依 config 的 keyboardStepMode 決定（見 config.js） */
 function keyboardPitches(playerIndex) {
@@ -24,15 +42,14 @@ function keyboardPitches(playerIndex) {
 }
 
 // ---------- 輸入來源 ----------
-// 每位玩家準備三個輸入來源，用 setMode() 決定玩家接哪一個：
-//   鍵盤模式：keyboards[i]（音高和吹氣都用鍵盤）
-//   手勢模式：combined[i] ＝ 吹氣用 keyboards[i]、音高用 gestures[i]
+// 每位玩家準備三個輸入來源：鍵盤、手勢、麥克風。
+// 吹氣用什麼（breathMode）、音高用什麼（pitchMode）由開始畫面選，applyInputs() 用 pickInput 組合起來（見 combine.js）
 const keyboards = [
   new KeyboardInput(P1_KEYS, { pitches: keyboardPitches(0) }),
   new KeyboardInput(P2_KEYS, { pitches: keyboardPitches(1) }),
 ];
 const gestures = [new GestureInput({ config: CONFIG }), new GestureInput({ config: CONFIG })];
-const combined = [0, 1].map(i => new CombinedInput({ breathFrom: keyboards[i], pitchFrom: gestures[i] }));
+const mics = [new MicInput({ config: CONFIG }), new MicInput({ config: CONFIG })];
 
 // 兩位玩家：同一個類別開兩個
 const players = [new Player(0, keyboards[0]), new Player(1, keyboards[1])];
@@ -41,8 +58,11 @@ const game = new Game({ canvas, chart: TWINKLE, config: CONFIG, players, onFinis
 
 const tracker = new HandTracker({ inputs: gestures, config: CONFIG, onError: onGestureError, onChange: showGestureStatus });
 const preview = new Preview({ canvas: $('preview'), tracker, inputs: gestures, config: CONFIG });
-// 開發用：在 Console 可以用 __tracker 檢查狀態、模擬攝影機中斷（見實作計畫的瀏覽器驗證）
+const micManager = new MicManager({ inputs: mics, config: CONFIG, onError: onMicError, onChange: showMicStatus });
+const micSetup = new MicSetupScreen({ root: $('micSetupScreen'), onDone: onMicSetupDone, onCancel: closeMicSetup });
+// 開發用：在 Console 可以用 __tracker、__mics 檢查狀態、模擬攝影機中斷（見實作計畫的瀏覽器驗證）
 window.__tracker = tracker;
+window.__mics = micManager;
 
 // ---------- 畫布大小 ----------
 // 高解析度螢幕（devicePixelRatio > 1）要把畫布的實際像素放大，畫起來才不會糊；
@@ -61,19 +81,29 @@ function resize() {
 resize();
 window.addEventListener('resize', resize);
 
-// ---------- 音高：手勢或鍵盤 ----------
+// ---------- 輸入組合 ----------
 
-let mode = 'keyboard';
+let mode = 'keyboard';         // 音高：'gesture' 或 'keyboard'
+let breathMode = 'keyboard';   // 吹氣：'mic' 或 'keyboard'
+
+/** 依目前的 breathMode、mode 換掉兩位玩家的輸入來源 */
+function applyInputs() {
+  players.forEach((player, i) => player.setInput(pickInput({
+    breathMode, pitchMode: mode, keyboard: keyboards[i], gesture: gestures[i], mic: mics[i],
+  })));
+}
+
+// ---------- 音高：手勢或鍵盤 ----------
 
 /** 切換音高來源（開始畫面的選項、手勢失敗時都會呼叫） */
 function setMode(newMode) {
   mode = newMode;
-  players.forEach((player, i) => player.setInput(mode === 'gesture' ? combined[i] : keyboards[i]));
+  applyInputs();
   document.querySelector(`[name=pitchMode][value=${mode}]`).checked = true;
   document.querySelectorAll('.help-gesture').forEach(el => { el.hidden = mode !== 'gesture'; });
   document.querySelectorAll('.help-keyboard').forEach(el => { el.hidden = mode !== 'keyboard'; });
   if (mode === 'gesture') {
-    tracker.start(localStorage.getItem(CAMERA_KEY) || undefined);
+    tracker.start(storage.getItem(CAMERA_KEY) || undefined);
     preview.show();
   } else {
     tracker.stop(); // 切回鍵盤就關攝影機
@@ -145,9 +175,97 @@ async function refreshCameraList() {
 
 $('cameraSelect').addEventListener('change', event => {
   const deviceId = event.target.value;
-  localStorage.setItem(CAMERA_KEY, deviceId);
+  try {
+    storage.setItem(CAMERA_KEY, deviceId);
+  } catch {
+    // 瀏覽器不允許儲存：這次照樣換攝影機，只是下次不會記住
+  }
   tracker.switchCamera(deviceId);
 });
+
+// ---------- 吹氣：麥克風或鍵盤 ----------
+
+let micNotSaved = false; // 設定完成但瀏覽器不允許儲存：狀態文字要提醒「重新整理後要再設定一次」
+
+/**
+ * 切換吹氣來源（開始畫面的選項、設定完成、麥克風失敗時都會呼叫）。
+ * @param setup 選麥克風時用哪一組設定；不給就讀存檔。沒有存檔 → 吹氣維持鍵盤，打開設定畫面
+ */
+function setBreathMode(newMode, setup = null) {
+  if (newMode === 'mic') {
+    setup = setup ?? loadMicSetup(storage);
+    if (!setup) {
+      setBreathMode('keyboard');
+      openMicSetup();
+      return;
+    }
+  }
+  breathMode = newMode;
+  applyInputs();
+  document.querySelector(`[name=breathMode][value=${breathMode}]`).checked = true;
+  document.querySelectorAll('.help-breath-mic').forEach(el => { el.hidden = breathMode !== 'mic'; });
+  document.querySelectorAll('.help-breath-keyboard').forEach(el => { el.hidden = breathMode !== 'keyboard'; });
+  $('titleHint').textContent = breathMode === 'mic'
+    ? '對著麥克風吹氣，並讓圓點落在音符條裡，音符才會亮。'
+    : '按住吹氣鍵，並讓圓點落在音符條裡，音符才會亮。';
+  if (breathMode === 'mic') {
+    micManager.start(setup);
+  } else {
+    micManager.stop(); // 切回鍵盤就關麥克風
+    $('micStatus').textContent = ''; // 麥克風失敗時，onMicError 會在這之後寫上原因
+  }
+}
+
+document.querySelectorAll('[name=breathMode]').forEach(radio => {
+  radio.addEventListener('change', () => setBreathMode(radio.value));
+});
+
+/** 開始畫面的麥克風狀態文字（麥克風模式才顯示；失敗的文字由 onMicError 寫） */
+function showMicStatus() {
+  if (breathMode !== 'mic') return;
+  const { state, labels } = micManager.status;
+  const el = $('micStatus');
+  if (state === 'loading') el.textContent = '麥克風：開啟中…';
+  else if (state === 'ready') {
+    el.textContent = `麥克風：準備好了（1P：${labels[0]}、2P：${labels[1]}）`
+      + (micNotSaved ? '。瀏覽器不允許儲存，重新整理後要再設定一次' : '');
+  }
+}
+
+/**
+ * 麥克風失敗（權限被拒、存的麥克風打不開、兩支是同一支、遊戲中被拔掉）：
+ * 兩位玩家的吹氣都改用鍵盤，這一局繼續。說明方式跟手勢失敗一樣。
+ */
+function onMicError(message) {
+  const text = `麥克風失敗，已改用鍵盤：${message}`;
+  setBreathMode('keyboard');
+  $('micStatus').textContent = text;
+  if ($('titleScreen').hidden) showToast(text);
+}
+
+// ---------- 麥克風設定畫面 ----------
+
+// 設定畫面開著時，下面的開始畫面設成 inert（不能點、不能用 Tab 或方向鍵選到），
+// 避免空白鍵／Enter／方向鍵在看不到的地方按到「開始」或改到選項
+function openMicSetup() {
+  $('titleScreen').inert = true;
+  micSetup.open();
+}
+
+function closeMicSetup() {
+  micSetup.close();
+  $('titleScreen').inert = false;
+  hide($('micSetupScreen'));
+}
+
+/** 設定完成：存檔，關掉設定畫面（它開的麥克風也會關掉），再用這組設定重新開兩支麥克風 */
+function onMicSetupDone(setup) {
+  micNotSaved = !saveMicSetup(storage, setup);
+  closeMicSetup();
+  setBreathMode('mic', setup);
+}
+
+$('btnMicSetup').addEventListener('click', openMicSetup);
 
 // ---------- 畫面切換 ----------
 // 隱藏用 display: none，並讓目前有焦點的元素（按鈕、選項、選單）失去焦點：
@@ -182,5 +300,6 @@ function showResults(rates) {
   $('resultScreen').hidden = false;
 }
 
-// 預設用手勢（失敗會自動退回鍵盤）
+// 預設：音高用手勢（失敗會自動退回鍵盤）；吹氣有存過麥克風設定就用麥克風，沒有就用鍵盤（不自動跳出設定畫面）
 setMode('gesture');
+setBreathMode(loadMicSetup(storage) ? 'mic' : 'keyboard');
