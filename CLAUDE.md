@@ -12,12 +12,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 目前進度與執行方式
 
-- **遊戲本體**：完成「第 1 步：鍵盤版核心」（判定、命中率、結算）和「手勢控制音高」（MediaPipe，吹氣仍是鍵盤；手勢失敗自動退回鍵盤）。還沒有聲音、形狀、角色、麥克風。設計見 `docs/superpowers/specs/2026-12-10-core-gameplay-design.md`、`docs/superpowers/specs/2026-12-18-gesture-pitch-design.md`
+- **遊戲本體**：完成「第 1 步：鍵盤版核心」（判定、命中率、結算）、「手勢控制音高」（MediaPipe）和「麥克風吹氣」（兩支 USB 麥克風；手勢或麥克風失敗都會自動退回鍵盤）。還沒有聲音、形狀、角色。設計見 `docs/superpowers/specs/2026-12-10-core-gameplay-design.md`、`docs/superpowers/specs/2026-12-18-gesture-pitch-design.md`、`docs/superpowers/specs/2026-12-23-mic-breath-design.md`
   - 入口 `index.html`：在專案根目錄執行 `python3 -m http.server 8000`，開 `http://localhost:8000/`
-  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面），可調數值都在 `src/game/config.js`（手勢的分界線、作用範圍、捏手指門檻是 `gesture…` 開頭的值）
+  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面、`audio/` 共用的 AudioContext），可調數值都在 `src/game/config.js`（手勢是 `gesture…` 開頭的值；麥克風的門檻差距、吹氣換算等是 `mic…` 開頭的值）
   - 開始畫面可以選音高用手勢或鍵盤；手勢模式下畫面下方有攝影機預覽，顯示分界線、作用範圍和偵測速度（GPU／CPU、每秒幾次、偵測 ms、延遲 ms）
+  - 開始畫面也可以選吹氣用麥克風或鍵盤。「設定麥克風」打開設定畫面（量底噪 → 對著 1P 吹 → 對著 2P 吹 → 試吹），現場開場做一次，設定存在瀏覽器的 localStorage（`ensemble.mics`），重新整理後直接沿用
+  - 麥克風設定跟網址綁在一起：`localhost` 和 GitHub Pages 要各設定一次，現場用哪個網址開就在那個網址設定
   - 自動測試：專案根目錄執行 `node --test tests/`（Node.js 內建，不用安裝套件）。**要加 `tests/`**，不加的話 Node 會把 `tools/offline_test/offline_test.js` 也當成測試檔
-  - 後續步驟：接麥克風吹氣（下一步再接）、聲音、形狀層、角色；順序由使用者決定（原本是 ② 形狀 → ③ 角色 → ④ 麥克風和手勢，使用者決定先做手勢）
+  - 後續步驟：聲音 → 形狀層 → 角色（使用者 2026-12-23 定的順序）。做聲音時要再檢查一次麥克風門檻（喇叭聲會不會被當成吹氣）
 - 另外有兩個獨立原型：
   - `tools/mic_test.html`：雙麥克風＋低頻吹氣偵測
   - `tools/offline_test/`：離線開啟測試頁（service worker 快取＋MediaPipe＋權限檢查），線上版 <https://dot0427.github.io/ensemble-accident/tools/offline_test/>
@@ -28,7 +30,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `mic_test.html` 裡已經處理好、之後寫輸入層時要沿用的細節：
   - Windows Chrome 的裝置清單會多出 `deviceId` 為 `default` 和 `communications` 的捷徑，要濾掉，否則同一支麥克風會被選兩次
   - 開兩個裝置後比對 `track.getSettings().deviceId`，相同就代表系統把兩支當成同一支
-  - 吹氣判定：`MediaStreamSource → BiquadFilter(lowpass 250 Hz) → AnalyserNode`，算 RMS 轉 dB 再跟門檻比；畫面上用 -70～0 dB 對應 0～100%（正式的 `breath` 換算方式還沒定）
+  - 吹氣判定：`MediaStreamSource → BiquadFilter(lowpass 250 Hz) → AnalyserNode`，算 RMS 轉 dB 再跟門檻比；畫面上用 -70～0 dB 對應 0～100%（遊戲裡正式的 `breath` 換算見 `docs/superpowers/specs/2026-12-23-mic-breath-design.md`）
 
 ## 核心規則（不要改動）
 
