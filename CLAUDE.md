@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **遊戲本體**：完成「第 1 步：鍵盤版核心」（判定、命中率、結算）、「手勢控制音高」（MediaPipe）、「麥克風吹氣」（兩支 USB 麥克風；手勢或麥克風失敗都會自動退回鍵盤）和「畫面骨架」（16:9 舞台、左右兩個靜態人物、灰色連續曲線題目、沿著曲線判定）。還沒有聲音、色塊、判定回饋。設計見 `docs/superpowers/specs/2026-12-10-core-gameplay-design.md`、`docs/superpowers/specs/2026-12-18-gesture-pitch-design.md`、`docs/superpowers/specs/2026-12-23-mic-breath-design.md`、`docs/superpowers/specs/2026-12-27-visual-skeleton-design.md`
   - **畫面方向**：畫面照美術的《BEND THE NOTE 開發規格書》，音高控制（手勢）和聲音照本文件。規格書裡的搖桿、D／← 按鍵、「不要 Web Audio」都不採用；規格書提到的「現有專案／Demo」不存在；遊戲名稱還沒定案，先不改名
   - 入口 `index.html`：在專案根目錄執行 `python3 -m http.server 8000`，開 `http://localhost:8000/`
-  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面、`audio/` 共用的 AudioContext），可調數值都在 `src/game/config.js`（題目曲線的休止門檻是 `chartRestGap`；版面是 `barX`、`leadIn`、`character…`、`characters`；手勢是 `gesture…` 開頭的值；麥克風的門檻差距、吹氣換算等是 `mic…` 開頭的值）
+  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面、`audio/` 共用的 AudioContext），可調數值都在 `src/game/config.js`（題目曲線的休止門檻是 `chartRestGap`；版面是 `barX`、`leadIn`、`trackLineWidth`、`character…`、`characters`；手勢是 `gesture…` 開頭的值；麥克風的門檻差距、吹氣換算等是 `mic…` 開頭的值）
   - 開始畫面可以選音高用手勢或鍵盤；手勢模式下畫面下方有攝影機預覽，顯示分界線、作用範圍和偵測速度（GPU／CPU、每秒幾次、偵測 ms、延遲 ms）
   - 開始畫面也可以選吹氣用麥克風或鍵盤。「設定麥克風」打開設定畫面（量底噪 → 對著 1P 吹 → 對著 2P 吹 → 試吹），現場開場做一次，設定存在瀏覽器的 localStorage（`ensemble.mics`），重新整理後直接沿用
   - 麥克風設定跟網址綁在一起：`localhost` 和 GitHub Pages 要各設定一次，現場用哪個網址開就在那個網址設定

@@ -65,7 +65,7 @@ export function visibleTimeRange(t, config) {
  * @param state.t             現在的歌曲時間（秒）
  * @param state.characters    [1P 的人物, 2P 的人物]，每個是 { image, outlet, mirror } 或 null；可以省略
  *
- * 圖層由下到上：底色 → 中央虛線 → 人物 → 偵測條 → 灰色曲線 → 亮的片段 → 連接線 → 音高點 → 文字
+ * 圖層由下到上：底色 → 中央虛線 → 灰色曲線 → 亮的片段 → 人物 → 偵測條 → 連接線 → 音高點 → 文字
  */
 export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config, characters = [] }) {
   ctx.fillStyle = COLORS.paper;
@@ -73,12 +73,8 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
 
   drawCenterLine(ctx, width, height);
 
-  // 曲線的粗細 ＝ 音高容許範圍的高度：玩家的點落在灰線裡面，就代表音高有對準
-  const trackThickness = 2 * config.pitchTolerance * 0.6 * height;
-
-  // 人物先畫，曲線才會蓋在人物上面（題目從人物背後流過來）；圖還沒載入的位置是 null
-  const placements = players.map((_, i) => drawCharacter(ctx, characters[i], i, { width, height }, config));
-  drawBars(ctx, width, height, config);
+  // 曲線的粗細：故意比判定範圍（2 × 容許誤差 × 音域高度）細，點在線上一定算對準（見 config.js 的 trackLineWidth）
+  const trackThickness = config.trackLineWidth * height;
 
   players.forEach((player, i) => {
     // 只畫自己那半邊：1P 在左半、2P 在右半（曲線走到中央就消失）
@@ -89,6 +85,10 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
     drawTrack(ctx, tracksByPlayer[i], player.lit, i, t, { width, height }, trackThickness, config);
     ctx.restore();
   });
+
+  // 人物畫在曲線上面（使用者 2026-12-27 決定：灰線在人物後面，人物完整）；圖還沒載入的位置是 null
+  const placements = players.map((_, i) => drawCharacter(ctx, characters[i], i, { width, height }, config));
+  drawBars(ctx, width, height, config);
 
   players.forEach((player, i) => {
     if (placements[i]) drawConnector(ctx, placements[i], player, i, width, height, config);

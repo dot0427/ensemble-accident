@@ -91,7 +91,7 @@ test('題目曲線用平頭：畫面上的灰線不會比判定的範圍長', ()
   const state = frameState([]);
   state.t = 1; // 第一句正在通過偵測條
   drawFrame(ctx, view, state);
-  const thickness = 2 * CONFIG.pitchTolerance * 0.6 * view.height;
+  const thickness = CONFIG.trackLineWidth * view.height;
   const trackStrokes = ctx.ops.filter(o => o.op === 'stroke' && o.lineWidth === thickness);
   assert.ok(trackStrokes.length > 0);
   assert.ok(trackStrokes.every(o => o.lineCap === 'butt'), JSON.stringify(trackStrokes.map(o => o.lineCap)));
@@ -106,4 +106,25 @@ test('偵測條畫在人物上面，不會被人物圖擋住', () => {
   const lastImage = ctx.ops.map(o => o.op).lastIndexOf('image');
   const barsAfter = ctx.ops.slice(lastImage).filter(o => o.op === 'stroke' && o.strokeStyle === COLORS.line);
   assert.ok(barsAfter.length >= 2, `人物之後畫的偵測條：${barsAfter.length} 條`);
+});
+
+test('灰線畫得比判定範圍細：點在線上一定算對準', () => {
+  // 判定範圍的高度 ＝ 2 × 容許誤差 × 音域高度（舞台高的 60%）
+  assert.ok(CONFIG.trackLineWidth <= 2 * CONFIG.pitchTolerance * 0.6);
+});
+
+test('題目曲線畫在人物後面', () => {
+  const ctx = fakeCtx();
+  const view = { width: 1600, height: 900 };
+  const state = frameState([
+    { image: loadedImage, outlet: { x: 232, y: 155 }, mirror: false },
+    { image: loadedImage, outlet: { x: 232, y: 155 }, mirror: true },
+  ]);
+  state.t = 1;
+  drawFrame(ctx, view, state);
+  const thickness = CONFIG.trackLineWidth * view.height;
+  const ops = ctx.ops;
+  const lastTrack = ops.map(o => o.op === 'stroke' && o.lineWidth === thickness).lastIndexOf(true);
+  const firstImage = ops.map(o => o.op).indexOf('image');
+  assert.ok(lastTrack >= 0 && firstImage > lastTrack, `最後一筆曲線 ${lastTrack}、第一張人物 ${firstImage}`);
 });
