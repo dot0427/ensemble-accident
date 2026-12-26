@@ -14,6 +14,7 @@ export const CONFIG = {
   midiLow: 58,            // pitch 0 對應的 MIDI 音高（A#3）
   midiHigh: 71,           // pitch 1 對應的 MIDI 音高（B4）
   endPadding: 1,          // 最後一個音符結束後，再等幾秒進入結算
+  chartRestGap: 0.3,      // 兩個音的空隙超過幾秒算休止（曲線斷開）；不超過就用滑音接起來（見 track.js）
 
   // ---------- 手勢（MediaPipe）：設計見 docs/superpowers/specs/2026-12-18-gesture-pitch-design.md ----------
   // 座標都是「翻轉後」攝影機畫面的比例（0–1）；捏手指門檻是我的推測，要實測調整
