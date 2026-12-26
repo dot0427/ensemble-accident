@@ -1,14 +1,17 @@
 // 譜面（src/game/chart.js）的測試。執行：在專案根目錄打 node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CONFIG } from '../src/game/config.js';
+import { buildTrack } from '../src/game/track.js';
 import { TWINKLE, beatsToSeconds, midiToPitch, buildTimedNotes, songDuration, semitonePitches, partPitches } from '../src/game/chart.js';
 
-test('TWINKLE 有 42 個音符，兩個聲部相同', () => {
+test('TWINKLE 有 42 個音符、72 BPM，兩個聲部相同', () => {
+  assert.equal(TWINKLE.bpm, 72);
   assert.equal(TWINKLE.parts[0].length, 42);
   assert.deepEqual(TWINKLE.parts[0], TWINKLE.parts[1]);
   assert.deepEqual(TWINKLE.parts[0][0], { start: 0, length: 0.8, midi: 60 });
-  assert.deepEqual(TWINKLE.parts[0][6], { start: 6, length: 1.8, midi: 67 });
-  assert.deepEqual(TWINKLE.parts[0][41], { start: 46, length: 1.8, midi: 60 });
+  assert.deepEqual(TWINKLE.parts[0][6], { start: 6, length: 1, midi: 67 });
+  assert.deepEqual(TWINKLE.parts[0][41], { start: 46, length: 1, midi: 60 });
 });
 
 test('beatsToSeconds：BPM 90 時 3 拍是 2 秒', () => {
@@ -26,7 +29,7 @@ test('buildTimedNotes：拍換成秒，songDuration 是最後一個音符的結�
   assert.ok(Math.abs(n[1].start - 2 / 3) < 1e-9);
   assert.ok(Math.abs(n[1].end - (2 / 3 + 0.8 * 2 / 3)) < 1e-9);
   assert.ok(Math.abs(n[1].pitch - midiToPitch(60)) < 1e-9);
-  assert.ok(Math.abs(songDuration(n) - 47.8 * 2 / 3) < 1e-9);
+  assert.ok(Math.abs(songDuration(n) - 47 * 2 / 3) < 1e-9);
 });
 
 test('semitonePitches：範圍內每個半音一格，共 14 格（MIDI 58–71）', () => {
@@ -40,4 +43,9 @@ test('semitonePitches：範圍內每個半音一格，共 14 格（MIDI 58–71�
 test('partPitches：這個聲部用到的音高，由低到高、不重複', () => {
   const p = partPitches(TWINKLE.parts[0]);
   assert.deepEqual(p, [60, 62, 64, 65, 67, 69].map(m => midiToPitch(m)));
+});
+
+test('小星星變成 6 個片段（每句一個）', () => {
+  const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
+  assert.equal(track.segments.length, 6);
 });

@@ -6,10 +6,11 @@
 
 import { CONFIG } from './config.js';
 
-// 四分音符只佔 0.8 拍、二分音符 1.8 拍，各留 0.2 拍空隙，
-// 這樣連續兩個同音（例如 C C）在畫面上才看得出是兩個音符
+// 四分音符只佔 0.8 拍，留 0.2 拍空隙：這段空隙現在是兩個音之間的滑音（見 track.js）
+// 二分音符（每句最後一個音）只吹 1 拍，後面空 1 拍當休止：讓玩家換氣，畫面上也看得到曲線斷開
+// （設計見 docs/superpowers/specs/2026-12-27-visual-skeleton-design.md「譜面」）
 const Q = 0.8;
-const H = 1.8;
+const H = 1;
 const C = 60, D = 62, E = 64, F = 65, G = 67, A = 69;
 
 /**
@@ -39,7 +40,7 @@ const twinkleNotes = [
 
 export const TWINKLE = {
   title: '小星星',
-  bpm: 90,
+  bpm: 72, // 美術規格書建議 60–75 BPM：慢一點，曲線比較平緩
   // 兩位玩家目前演奏同一段旋律（各自一份複本，之後可以換成不同聲部）
   parts: [twinkleNotes, twinkleNotes.map(n => ({ ...n }))],
 };

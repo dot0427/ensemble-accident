@@ -7,14 +7,14 @@ import { timeToX, pitchToY, drawFrame, visibleTimeRange } from '../src/ui/render
 import { buildTrack } from '../src/game/track.js';
 import { TWINKLE, buildTimedNotes } from '../src/game/chart.js';
 
-test('timeToX：1P 從左邊緣進來，抵達偵測條（30%）的時刻就是音符時間', () => {
-  assert.equal(timeToX(12, 10, 0, 1000, CONFIG), 0);   // 還有 2 秒（leadIn）才到 → 左邊緣
-  assert.equal(timeToX(10, 10, 0, 1000, CONFIG), 300); // 正在偵測條
+test('timeToX：1P 從左邊緣進來，抵達偵測條（22%）的時刻就是音符時間', () => {
+  assert.equal(timeToX(13, 10, 0, 1000, CONFIG), 0);                 // 還有 3 秒（leadIn）才到 → 左邊緣
+  assert.ok(Math.abs(timeToX(10, 10, 0, 1000, CONFIG) - 220) < 1e-9); // 正在偵測條
 });
 
-test('timeToX：2P 從右邊緣進來，偵測條在 70%', () => {
-  assert.equal(timeToX(12, 10, 1, 1000, CONFIG), 1000);
-  assert.equal(timeToX(10, 10, 1, 1000, CONFIG), 700);
+test('timeToX：2P 從右邊緣進來，偵測條在 78%', () => {
+  assert.ok(Math.abs(timeToX(13, 10, 1, 1000, CONFIG) - 1000) < 1e-9);
+  assert.ok(Math.abs(timeToX(10, 10, 1, 1000, CONFIG) - 780) < 1e-9);
 });
 
 test('pitchToY：高音在上（20%），低音在下（80%）', () => {

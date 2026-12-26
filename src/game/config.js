@@ -1,10 +1,11 @@
 // 遊戲的所有可調數值都集中在這裡，之後邊玩邊調只要改這個檔案。
 // 每個值的來源與理由見 docs/superpowers/specs/2026-12-10-core-gameplay-design.md
+// 畫面版面（leadIn、barX、pitchTolerance、chartRestGap、character…）見 docs/superpowers/specs/2026-12-27-visual-skeleton-design.md
 
 export const CONFIG = {
-  leadIn: 2,              // 預備時間（秒）：第一個音符從畫面邊緣走到偵測條要多久，也決定捲動速度
-  barX: [0.3, 0.7],       // 偵測條位置（畫面寬度的比例）：[1P, 2P]
-  pitchTolerance: 0.06,   // 音高容許誤差（pitch 0–1 的單位，約 0.8 個半音）
+  leadIn: 3,              // 預備時間（秒）：題目從畫面邊緣走到偵測條要多久，也決定捲動速度（美術規格書「預告約 3 秒」）
+  barX: [0.22, 0.78],     // 偵測條位置（畫面寬度的比例）：[1P, 2P]，也是樂器出口的位置；往外放，讓亮的片段從出口到中央有空間
+  pitchTolerance: 0.10,   // 音高容許誤差（pitch 0–1 的單位，約 1.3 個半音；美術規格書「±10% 全行程」），也是灰色曲線的粗細
   breathThreshold: 50,    // 吹氣門檻（breath 0–100）：大於等於這個值才算有吹氣
   maxDt: 0.1,             // 一幀最多補算幾秒：切換分頁回來時，不會一次灌進一大段
   // 鍵盤 上／下：音高停在「格子」上。點一下跳一格；按住超過 repeatDelay 秒後，每 repeatInterval 秒自動再跳一格
