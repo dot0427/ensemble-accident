@@ -20,7 +20,7 @@ const canvas = $('stage');
 const CAMERA_KEY = 'ensemble.cameraId'; // localStorage：記住上次選的攝影機
 
 /**
- * 麥克風設定存在 localStorage。瀏覽器封鎖網站資料時，光是讀 window.localStorage 就會丟例外，
+ * 攝影機選擇和麥克風設定存在 localStorage。瀏覽器封鎖網站資料時，光是讀 window.localStorage 就會丟例外，
  * 這時改用一個「什麼都不記」的替代品：讀到的永遠是沒有設定，寫入時丟例外（saveMicSetup 會回傳 false）。
  */
 function safeStorage() {
@@ -103,7 +103,7 @@ function setMode(newMode) {
   document.querySelectorAll('.help-gesture').forEach(el => { el.hidden = mode !== 'gesture'; });
   document.querySelectorAll('.help-keyboard').forEach(el => { el.hidden = mode !== 'keyboard'; });
   if (mode === 'gesture') {
-    tracker.start(localStorage.getItem(CAMERA_KEY) || undefined);
+    tracker.start(storage.getItem(CAMERA_KEY) || undefined);
     preview.show();
   } else {
     tracker.stop(); // 切回鍵盤就關攝影機
@@ -175,7 +175,11 @@ async function refreshCameraList() {
 
 $('cameraSelect').addEventListener('change', event => {
   const deviceId = event.target.value;
-  localStorage.setItem(CAMERA_KEY, deviceId);
+  try {
+    storage.setItem(CAMERA_KEY, deviceId);
+  } catch {
+    // 瀏覽器不允許儲存：這次照樣換攝影機，只是下次不會記住
+  }
   tracker.switchCamera(deviceId);
 });
 
@@ -241,12 +245,16 @@ function onMicError(message) {
 
 // ---------- 麥克風設定畫面 ----------
 
+// 設定畫面開著時，下面的開始畫面設成 inert（不能點、不能用 Tab 或方向鍵選到），
+// 避免空白鍵／Enter／方向鍵在看不到的地方按到「開始」或改到選項
 function openMicSetup() {
+  $('titleScreen').inert = true;
   micSetup.open();
 }
 
 function closeMicSetup() {
   micSetup.close();
+  $('titleScreen').inert = false;
   hide($('micSetupScreen'));
 }
 

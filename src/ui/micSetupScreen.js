@@ -23,8 +23,10 @@ export class MicSetupScreen {
    * @param root     設定畫面的元素（#micSetupScreen），裡面要有 #micSetupPrompt、#micSetupLevels 和三個按鈕
    * @param onDone   按「完成」時呼叫，參數是設定結果（breath.js 的存檔格式）
    * @param onCancel 按「取消」時呼叫
+   * @param createFlow 建立設定流程（測試時換成假的；瀏覽器裡不用傳）
    */
-  constructor({ root, onDone, onCancel }) {
+  constructor({ root, onDone, onCancel, createFlow = () => new MicSetupFlow() }) {
+    this.createFlow = createFlow;
     this.root = root;
     this.prompt = root.querySelector('#micSetupPrompt');
     this.levelsBox = root.querySelector('#micSetupLevels');
@@ -46,11 +48,17 @@ export class MicSetupScreen {
     });
   }
 
-  /** 打開設定畫面，從頭開始 */
+  /**
+   * 打開設定畫面，從頭開始。
+   * 已經開著時再呼叫（例如焦點還在「設定麥克風」按鈕上，又按了空白鍵／Enter）：先關掉舊的流程和它開的麥克風，
+   * 不然舊的那組麥克風會一直開著。也讓焦點離開開始畫面的按鈕，避免空白鍵／Enter 再按到它們。
+   */
   open() {
+    this.flow?.close();
+    document.activeElement?.blur();
     this.root.hidden = false;
     getAudioContext().resume();
-    this.flow = new MicSetupFlow();
+    this.flow = this.createFlow();
     this.flow.begin();
     if (!this.raf) this.raf = requestAnimationFrame(this.frame);
   }
