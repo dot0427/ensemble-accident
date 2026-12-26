@@ -3,7 +3,9 @@
 // 時鐘用 AudioContext.currentTime（秒），不用 performance.now()：
 // CLAUDE.md 規定伴奏要用 AudioContext 的時鐘同步，現在就用，之後加伴奏時判定不用改。
 // 瀏覽器規定 AudioContext 要在使用者點擊後才能啟動，所以 start() 要由「開始」按鈕呼叫。
+// AudioContext 是整個遊戲共用的（麥克風也用它），見 src/audio/context.js。
 
+import { getAudioContext } from '../audio/context.js';
 import { buildTimedNotes, songDuration } from './chart.js';
 import { drawFrame } from '../ui/render.js';
 
@@ -35,7 +37,7 @@ export class Game {
 
   /** 開始一局（第一次或再玩一次都呼叫這個） */
   async start() {
-    if (!this.audioCtx) this.audioCtx = new AudioContext();
+    this.audioCtx = getAudioContext();
     await this.audioCtx.resume();
     this.startTime = this.audioCtx.currentTime;
     this.players.forEach((p, i) => p.reset(this.notesByPlayer[i].length));
