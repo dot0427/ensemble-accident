@@ -1,13 +1,17 @@
 // 畫面：把遊戲狀態畫到 Canvas 上。這個檔案只負責「畫」，不做判定。
 //
-// 配置（見設計文件「畫面」）：
-//   1P 的音符從左邊緣往右走，偵測條在畫面寬 30%，過了偵測條繼續走到正中央消失
-//   2P 的音符從右邊緣往左走，偵測條在畫面寬 70%，同樣走到正中央消失
-//   正中央是碰撞區（第 2 步會讓形狀在這裡疊在一起）
+// 配置（見 docs/superpowers/specs/2026-12-27-visual-skeleton-design.md「畫面」）：
+//   1P 的題目曲線從左邊緣往右走，經過偵測條（config.barX[0]）後繼續走到正中央消失
+//   2P 的題目曲線從右邊緣往左走，偵測條在 config.barX[1]，同樣走到正中央消失
+//   正中央之後會是兩人色塊相遇、融合的地方
 //
 // 座標單位是 CSS 像素；高解析度螢幕的縮放由 main.js 處理。
 
 import { isBlowing } from '../game/judge.js';
+import { sampleTrack } from '../game/track.js';
+
+// 畫曲線時每隔幾秒取樣一個點（1/60 秒：捲動一幀大約走這麼多，線看起來是平滑的）
+const SAMPLE_STEP = 1 / 60;
 
 export const COLORS = {
   paper: '#FAF9F6',
@@ -42,35 +46,45 @@ export function pitchToY(pitch, height) {
 }
 
 /**
+ * 畫面上看得到的時間範圍 [t0, t1]：t1 是剛好在畫面邊緣的時間（leadIn 秒後才到偵測條），
+ * t0 是剛好走到正中央的時間。2P 左右對稱，所以兩人的範圍一樣。
+ */
+export function visibleTimeRange(t, config) {
+  const [bar] = config.barX;
+  // 從偵測條走到中央的距離是 (0.5 − bar) 個畫面寬，捲動速度是每秒 bar ÷ leadIn 個畫面寬
+  return [t - config.leadIn * (0.5 - bar) / bar, t + config.leadIn];
+}
+
+/**
  * 畫一整個畫面。
  * @param ctx  Canvas 2D context
  * @param view { width, height }
- * @param state.notesByPlayer [1P 的音符, 2P 的音符]（秒為單位）
+ * @param state.tracksByPlayer [1P 的題目曲線, 2P 的題目曲線]（見 track.js）
  * @param state.players       [Player, Player]
  * @param state.t             現在的歌曲時間（秒）
  */
-export function drawFrame(ctx, { width, height }, { notesByPlayer, players, t, config }) {
+export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config }) {
   ctx.fillStyle = COLORS.paper;
   ctx.fillRect(0, 0, width, height);
 
   drawGuides(ctx, width, height, config);
 
-  // 音符的粗細 ＝ 音高容許範圍的高度：玩家的點落在音符條裡面，就代表音高有對準
-  const noteThickness = 2 * config.pitchTolerance * 0.6 * height;
+  // 曲線的粗細 ＝ 音高容許範圍的高度：玩家的點落在灰線裡面，就代表音高有對準
+  const trackThickness = 2 * config.pitchTolerance * 0.6 * height;
 
   players.forEach((player, i) => {
-    const notes = notesByPlayer[i];
-    // 只畫自己那半邊：1P 在左半、2P 在右半（音符走到中央就消失）
+    const track = tracksByPlayer[i];
+    // 只畫自己那半邊：1P 在左半、2P 在右半（曲線走到中央就消失）
     ctx.save();
     ctx.beginPath();
     ctx.rect(i === 0 ? 0 : width / 2, 0, width / 2, height);
     ctx.clip();
-    notes.forEach((note, n) => drawNote(ctx, note, player.lit[n] || [], i, t, width, height, noteThickness, config));
+    drawTrack(ctx, track, player.lit, i, t, { width, height }, trackThickness, config);
     ctx.restore();
 
     drawPlayerDot(ctx, player, i, width, height, config);
     drawLostHint(ctx, player, i, width, height, config);
-    drawHitRate(ctx, player, notes, i, width);
+    drawHitRate(ctx, player, track, i, width);
   });
 }
 
@@ -92,26 +106,44 @@ function drawGuides(ctx, width, height, config) {
   ctx.setLineDash([]);
 }
 
-/** 一個音符：灰色底條，亮的區段用玩家顏色疊上去 */
-function drawNote(ctx, note, litIntervals, playerIndex, t, width, height, thickness, config) {
-  const xStart = timeToX(note.start, t, playerIndex, width, config);
-  const xEnd = timeToX(note.end, t, playerIndex, width, config);
-  const left = Math.min(xStart, xEnd);
-  const right = Math.max(xStart, xEnd);
-  if (right < 0 || left > width) return; // 不在畫面上，不用畫
+/**
+ * 一位玩家的題目曲線：每個片段先畫成灰色粗線，亮的時間範圍再用玩家顏色、同樣粗細畫一次。
+ * 只畫畫面上看得到的時間範圍（visibleTimeRange）。
+ * @param lit 每個片段的亮區段 lit[片段索引] = [[開始秒, 結束秒], ...]
+ */
+function drawTrack(ctx, track, lit, playerIndex, t, view, thickness, config) {
+  const [t0, t1] = visibleTimeRange(t, config);
+  ctx.lineWidth = thickness;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  track.segments.forEach((seg, n) => {
+    if (seg.end <= t0 || seg.start >= t1) return; // 整段不在畫面上
+    ctx.strokeStyle = COLORS.noteGray;
+    strokeTrackPart(ctx, track, seg, seg.start, seg.end, playerIndex, t, view, config);
+    ctx.strokeStyle = COLORS.player[playerIndex];
+    for (const [from, to] of lit[n] || []) {
+      strokeTrackPart(ctx, track, seg, from, to, playerIndex, t, view, config);
+    }
+  });
+}
 
-  const y = pitchToY(note.pitch, height) - thickness / 2;
-  ctx.fillStyle = COLORS.noteGray;
+/** 沿著曲線把時間 [from, to] 這一段畫成一條線（會先和畫面上看得到的範圍取交集） */
+function strokeTrackPart(ctx, track, seg, from, to, playerIndex, t, view, config) {
+  const [t0, t1] = visibleTimeRange(t, config);
+  const a = Math.max(from, t0);
+  const b = Math.min(to, t1);
+  if (a >= b) return;
+  // 片段的範圍不含 end（取樣會得到 null），所以取樣時間最晚是 end 前一點點
+  const last = seg.end - 1e-6;
+  const point = time => {
+    const pitch = sampleTrack(track, Math.min(time, last));
+    return [timeToX(time, t, playerIndex, view.width, config), pitchToY(pitch, view.height)];
+  };
   ctx.beginPath();
-  ctx.roundRect(left, y, right - left, thickness, thickness / 2);
-  ctx.fill();
-
-  ctx.fillStyle = COLORS.player[playerIndex];
-  for (const [from, to] of litIntervals) {
-    const xa = timeToX(from, t, playerIndex, width, config);
-    const xb = timeToX(to, t, playerIndex, width, config);
-    ctx.fillRect(Math.min(xa, xb), y, Math.abs(xb - xa), thickness);
-  }
+  ctx.moveTo(...point(a));
+  for (let time = a + SAMPLE_STEP; time < b; time += SAMPLE_STEP) ctx.lineTo(...point(time));
+  ctx.lineTo(...point(b)); // 最後一點補在結尾
+  ctx.stroke();
 }
 
 /** 玩家的音高點：畫在自己的偵測條上，吹氣時放大並填滿顏色 */
@@ -144,8 +176,8 @@ function drawLostHint(ctx, player, playerIndex, width, height, config) {
 }
 
 /** 左上角（1P）、右上角（2P）顯示目前累積的命中率 */
-function drawHitRate(ctx, player, notes, playerIndex, width) {
-  const text = `${playerIndex + 1}P　命中率 ${Math.round(player.hitRate(notes) * 100)}%`;
+function drawHitRate(ctx, player, track, playerIndex, width) {
+  const text = `${playerIndex + 1}P　命中率 ${Math.round(player.hitRate(track) * 100)}%`;
   ctx.font = '600 20px "PingFang TC", "Microsoft JhengHei", sans-serif';
   ctx.fillStyle = COLORS.player[playerIndex];
   ctx.textBaseline = 'top';

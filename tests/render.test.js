@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
-import { timeToX, pitchToY, drawFrame } from '../src/ui/render.js';
+import { timeToX, pitchToY, drawFrame, visibleTimeRange } from '../src/ui/render.js';
+import { buildTrack } from '../src/game/track.js';
 import { TWINKLE, buildTimedNotes } from '../src/game/chart.js';
 
 test('timeToX：1P 從左邊緣進來，抵達偵測條（30%）的時刻就是音符時間', () => {
@@ -22,6 +23,13 @@ test('pitchToY：高音在上（20%），低音在下（80%）', () => {
   assert.equal(pitchToY(0.5, 1000), 500);
 });
 
+test('visibleTimeRange：題目從邊緣進來到中央消失', () => {
+  const cfg = { ...CONFIG, leadIn: 2, barX: [0.3, 0.7] };
+  const [t0, t1] = visibleTimeRange(10, cfg);
+  assert.ok(Math.abs(t0 - (10 - 2 * (0.5 - 0.3) / 0.3)) < 1e-9); // 走過偵測條後還要這麼久才到中央
+  assert.equal(t1, 12);                                           // leadIn 秒後才會到偵測條的，剛好在邊緣
+});
+
 /** 假的畫布 ctx：記錄 fillText 寫了什麼，其他繪圖方法都當成什麼都不做 */
 function fakeCtx() {
   const texts = [];
@@ -34,9 +42,9 @@ function fakeCtx() {
 }
 
 test('active 為 false 的玩家，畫面出現「找不到手」；active 為 true 不出現', () => {
-  const notes = buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm);
-  const player = active => ({ last: { breath: 0, pitch: 0.5, active }, lit: [], hitRate: () => 0 });
+  const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
+  const player = active => ({ last: { breath: 0, pitch: 0.5, active }, lit: track.segments.map(() => []), hitRate: () => 0 });
   const ctx = fakeCtx();
-  drawFrame(ctx, { width: 1000, height: 600 }, { notesByPlayer: [notes, notes], players: [player(false), player(true)], t: 0, config: CONFIG });
+  drawFrame(ctx, { width: 1000, height: 600 }, { tracksByPlayer: [track, track], players: [player(false), player(true)], t: 0, config: CONFIG });
   assert.equal(ctx.texts.filter(t => t.includes('找不到手')).length, 1);
 });

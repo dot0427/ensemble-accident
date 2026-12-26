@@ -6,7 +6,8 @@
 // AudioContext 是整個遊戲共用的（麥克風也用它），見 src/audio/context.js。
 
 import { getAudioContext } from '../audio/context.js';
-import { buildTimedNotes, songDuration } from './chart.js';
+import { buildTimedNotes } from './chart.js';
+import { buildTrack, trackDuration } from './track.js';
 import { drawFrame } from '../ui/render.js';
 
 export class Game {
@@ -22,8 +23,9 @@ export class Game {
     this.config = config;
     this.players = players;
     this.onFinish = onFinish;
-    this.notesByPlayer = chart.parts.map(part => buildTimedNotes(part, chart.bpm));
-    this.duration = Math.max(...this.notesByPlayer.map(songDuration));
+    // 每位玩家一條題目曲線：音符 → 秒 → 接成連續曲線（見 track.js）
+    this.tracksByPlayer = chart.parts.map(part => buildTrack(buildTimedNotes(part, chart.bpm), config));
+    this.duration = Math.max(...this.tracksByPlayer.map(trackDuration));
     this.view = { width: canvas.clientWidth, height: canvas.clientHeight };
     this.audioCtx = null;
     this.running = false;
@@ -40,7 +42,7 @@ export class Game {
     this.audioCtx = getAudioContext();
     await this.audioCtx.resume();
     this.startTime = this.audioCtx.currentTime;
-    this.players.forEach((p, i) => p.reset(this.notesByPlayer[i].length));
+    this.players.forEach((p, i) => p.reset(this.tracksByPlayer[i].segments.length));
     this.prevTime = this.songTime();
     if (!this.running) {
       this.running = true;
@@ -57,11 +59,11 @@ export class Game {
   frame() {
     if (!this.running) return;
     const t = this.songTime();
-    this.players.forEach((p, i) => p.update(this.notesByPlayer[i], this.prevTime, t, this.config));
+    this.players.forEach((p, i) => p.update(this.tracksByPlayer[i], this.prevTime, t, this.config));
     this.prevTime = t;
 
     drawFrame(this.ctx, this.view, {
-      notesByPlayer: this.notesByPlayer,
+      tracksByPlayer: this.tracksByPlayer,
       players: this.players,
       t,
       config: this.config,
@@ -69,7 +71,7 @@ export class Game {
 
     if (t > this.duration + this.config.endPadding) {
       this.running = false;
-      this.onFinish(this.players.map((p, i) => p.hitRate(this.notesByPlayer[i])));
+      this.onFinish(this.players.map((p, i) => p.hitRate(this.tracksByPlayer[i])));
       return;
     }
     requestAnimationFrame(this.frame);
