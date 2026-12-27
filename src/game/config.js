@@ -3,7 +3,10 @@
 // 畫面版面（leadIn、barX、pitchTolerance、chartRestGap、character…）見 docs/superpowers/specs/2026-12-27-visual-skeleton-design.md
 
 export const CONFIG = {
-  leadIn: 3,              // 預備時間（秒）：題目從畫面邊緣走到偵測條要多久，也決定捲動速度（美術規格書「預告約 3 秒」）
+  // 預備時間（秒）：題目從畫面邊緣走到偵測條要多久，也決定捲動速度。
+  // 剛好是伴奏的一小節（72 BPM × 4 拍 ≈ 3.33 秒）：4 下預備拍打完，第一個音剛好到偵測條。
+  // 換歌或改 BPM 要一起改（tests/chart.test.js 有測試提醒）
+  leadIn: 60 / 72 * 4,
   barX: [0.22, 0.78],     // 偵測條位置（畫面寬度的比例）：[1P, 2P]，也是樂器出口的位置；往外放，讓亮的片段從出口到中央有空間
   pitchTolerance: 0.10,   // 音高容許誤差（pitch 0–1 的單位，約 1.3 個半音；美術規格書「±10% 全行程」）
   trackLineWidth: 0.035,  // 灰色曲線畫多粗（舞台高的比例）。故意比判定範圍（2 × 0.10 × 0.6 ＝ 0.12）細：點在線上一定算對準，差一點點也算
@@ -15,7 +18,7 @@ export const CONFIG = {
   keyboardRepeatInterval: 0.05,   // 連發時每幾秒跳一格
   midiLow: 58,            // pitch 0 對應的 MIDI 音高（A#3）
   midiHigh: 71,           // pitch 1 對應的 MIDI 音高（B4）
-  endPadding: 1,          // 最後一個音符結束後，再等幾秒進入結算
+  endPadding: 2,          // 最後一個音符結束後，再等幾秒進入結算（讓伴奏最後的和弦響完）
   chartRestGap: 0.3,      // 兩個音的空隙超過幾秒算休止（曲線斷開）；不超過就用滑音接起來（見 track.js）
   characterHeight: 0.62,  // 人物高度（舞台高的比例），兩人一樣高
   characterFootY: 0.96,   // 人物腳底的位置（舞台高的比例）
@@ -46,6 +49,7 @@ export const CONFIG = {
   accompanimentGain: 1.5,     // 伴奏音量（音檔本身偏小聲，邊聽邊調）
   accompanimentSrc: 'assets/audio/twinkle-accompaniment.mp3', // 伴奏檔案（相對於 index.html）
   soundTestSeconds: 4,        // 麥克風設定畫面的「播放測試聲」播幾秒
+  keyboardBreath: 80,         // 鍵盤按下吹氣鍵時的吹氣值：中等力度，不會觸發直笛的尖叫（門檻是 50，判定不受影響）
 
   // ---------- 麥克風吹氣：設計見 docs/superpowers/specs/2026-12-23-mic-breath-design.md ----------
   micLowpassHz: 250,          // 低通濾波截止頻率（Hz）：只看吹氣的低頻風聲，不看整體音量

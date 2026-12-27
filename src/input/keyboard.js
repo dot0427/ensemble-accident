@@ -124,7 +124,7 @@ export class KeyboardInput {
   read() {
     this.catchUp();
     return {
-      breath: this.held.blow ? 100 : 0,
+      breath: this.held.blow ? CONFIG.keyboardBreath : 0,
       pitch: this.pitches[this.index],
       active: true, // 鍵盤永遠有效（手勢版找不到手時才會是 false）
     };
