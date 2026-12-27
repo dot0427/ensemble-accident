@@ -87,3 +87,16 @@ test('沒有聲音總管也能玩', async () => {
   audioCtx.currentTime = 11;
   assert.doesNotThrow(() => game.frame());
 });
+
+test('伴奏一直載入不完：最多等 accompanimentMaxWait 秒就開始（這局沒有伴奏，不會卡在空白畫面）', async () => {
+  audioCtx.currentTime = 10;
+  const audio = fakeAudio();
+  audio.load = () => new Promise(() => {});  // 永遠載入不完（例如網路卡住）
+  const input = { read: () => ({ breath: 0, pitch: 0.5, active: true }) };
+  const game = new Game({
+    canvas: fakeCanvas, chart: TWINKLE, config: { ...CONFIG, accompanimentMaxWait: 0.05 },
+    players: [new Player(0, input), new Player(1, input)], onFinish() {}, audio,
+  });
+  await game.start();
+  assert.equal(audio.calls.startSong.length, 1);
+});

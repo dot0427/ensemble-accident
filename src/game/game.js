@@ -52,8 +52,14 @@ export class Game {
   async start() {
     this.audioCtx = getAudioContext();
     await this.audioCtx.resume();
-    // 伴奏還沒解碼完就等它（頁面打開時已經開始載入，通常早就好了；失敗也會馬上回來）
-    await this.audio?.load();
+    // 伴奏還沒解碼完就等它（頁面打開時已經開始載入，通常早就好了；失敗也會馬上回來）。
+    // 最多等 accompanimentMaxWait 秒：網路卡住時不會停在空白畫面，這局就沒有伴奏（下一局會有）
+    if (this.audio) {
+      let timer;
+      const timeout = new Promise(resolve => { timer = setTimeout(resolve, this.config.accompanimentMaxWait * 1000); });
+      await Promise.race([this.audio.load(), timeout]);
+      clearTimeout(timer);
+    }
     // 留 0.1 秒讓瀏覽器排程，伴奏才會準時從頭播。伴奏的第 0 秒 ＝ 歌曲時間 -leadIn（預備拍開始）
     this.startTime = this.audioCtx.currentTime + 0.1;
     this.audio?.startSong(this.startTime);

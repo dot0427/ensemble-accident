@@ -77,8 +77,9 @@ export class AudioEngine {
    * 播伴奏。先停掉正在播的那一份（不會兩份疊在一起）。沒有伴奏（載入失敗）就什麼都不做。
    * @param when   什麼時候開始播（AudioContext 時間）
    * @param stopAt 什麼時候停（null ＝ 播到結束）
+   * @param offset 從伴奏的第幾秒開始播（0 ＝ 從頭，包含預備拍）
    */
-  playAccompaniment(when, stopAt = null) {
+  playAccompaniment(when, stopAt = null, offset = 0) {
     this.stopAccompaniment(0);
     if (!this.buffer) return;
     const source = this.ctx.createBufferSource();
@@ -87,7 +88,7 @@ export class AudioEngine {
     gain.gain.value = this.config.accompanimentGain;
     source.connect(gain);
     gain.connect(this.ctx.destination);
-    source.start(when);
+    source.start(when, offset);
     if (stopAt !== null) source.stop(stopAt);
     this.accompaniment = { source, gain };
   }
@@ -144,19 +145,26 @@ export class AudioEngine {
   }
 
   /**
-   * 麥克風設定畫面的「播放測試聲」：伴奏開頭＋兩個樂器同時發出最低音（最容易被麥克風當成吹氣的聲音），
-   * 播 soundTestSeconds 秒。工作人員看音量條有沒有碰到門檻線。
+   * 麥克風設定畫面的「播放測試聲」：播遊戲中最容易被麥克風當成吹氣的聲音，播 soundTestSeconds 秒。
+   * 工作人員看音量條有沒有碰到門檻線。為了測到最壞的情況：
+   *   - 兩個樂器同時發出最低音（薩克斯風最低的音就在麥克風偵測的 250 Hz 以下）
+   *   - 吹氣 100（麥克風吹滿時最大聲）
+   *   - 前半段正常聲音、後半段破音（破音的低頻比正常聲音多）
+   *   - 伴奏從第一個和弦開始（跳過預備拍：預備拍是高音，幾乎沒有低頻）
    */
   playTest() {
     this.ensureVoices();
     const now = this.ctx.currentTime;
-    const end = now + this.config.soundTestSeconds;
+    const seconds = this.config.soundTestSeconds;
+    const half = now + seconds / 2;
+    const end = now + seconds;
     this.cancelScheduled(now);
     this.voices.forEach((voice, i) => {
       const frequency = pitchToFrequency(0, this.instruments[i].octave, this.config);
-      voice.update({ mode: SOUND.TONE, frequency, breath: this.config.keyboardBreath }, now);
+      voice.update({ mode: SOUND.TONE, frequency, breath: 100 }, now);
+      voice.update({ mode: SOUND.DISTORTED, frequency, breath: 100 }, half);  // 排在後半段開始時
       voice.silence(end);
     });
-    this.playAccompaniment(now, end);
+    this.playAccompaniment(now, end, this.config.leadIn);
   }
 }

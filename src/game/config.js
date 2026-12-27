@@ -48,6 +48,7 @@ export const CONFIG = {
   soundGlide: 0.02,           // 音高、音量、破音量平滑跟上的時間常數（秒）：越小越跟手，太小可能有雜音
   accompanimentGain: 1.5,     // 伴奏音量（音檔本身偏小聲，邊聽邊調）
   accompanimentSrc: 'assets/audio/twinkle-accompaniment.mp3', // 伴奏檔案（相對於 index.html）
+  accompanimentMaxWait: 3,    // 按開始時伴奏還沒載入完，最多等幾秒（超過就這局沒有伴奏）
   soundTestSeconds: 4,        // 麥克風設定畫面的「播放測試聲」播幾秒
   keyboardBreath: 80,         // 鍵盤按下吹氣鍵時的吹氣值：中等力度，不會觸發直笛的尖叫（門檻是 50，判定不受影響）
 

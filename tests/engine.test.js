@@ -57,7 +57,7 @@ test('startSong 把伴奏排在 startTime，伴奏不經過 limiter', async () =
   await engine.load();
   engine.startSong(1.1);
   const [source] = accompanimentSources(ctx);
-  assert.deepEqual(source.started[0], [1.1]);
+  assert.deepEqual(source.started[0], [1.1, 0]);
   const gain = source.connections[0];
   assert.equal(gain.gain.value, CONFIG.accompanimentGain);
   assert.equal(gain.connections[0], ctx.destination);
@@ -106,20 +106,25 @@ test('stopSong：伴奏淡出、兩組聲音靜音', async () => {
   for (const voice of engine.voices) assert.equal(last(voice.out.gain)[1], 0);
 });
 
-test('播放測試聲：兩個樂器最低音、播 soundTestSeconds 秒後安靜', async () => {
+test('播放測試聲：兩個樂器最低音、吹滿、後半段破音，播 soundTestSeconds 秒後安靜', async () => {
   const { ctx, engine } = makeEngine();
   await engine.load();
   ctx.currentTime = 2;
   engine.playTest();
   const end = 2 + CONFIG.soundTestSeconds;
+  const half = 2 + CONFIG.soundTestSeconds / 2;
   engine.voices.forEach((voice, i) => {
-    const octave = i === 0 ? 1 : 0;
-    assert.ok(voice.osc.frequency.calls.some(c => near(c[1], pitchToFrequency(0, octave))));
-    assert.ok(voice.out.gain.calls.some(c => c[1] > 0 && c[2] === 2));
+    const preset = engine.instruments[i];
+    assert.ok(voice.osc.frequency.calls.some(c => near(c[1], pitchToFrequency(0, preset.octave))));
+    // 吹氣 100（麥克風吹滿，最大聲）
+    assert.ok(voice.out.gain.calls.some(c => near(c[1], preset.volume) && c[2] === 2));
+    // 後半段破音（破音的低頻比正常聲音多，最容易被麥克風當成吹氣）
+    assert.ok(voice.wet.gain.calls.some(c => c[1] === 1 && c[2] === half));
     assert.ok(voice.out.gain.calls.some(c => c[1] === 0 && c[2] === end));
   });
+  // 伴奏從第一個和弦開始（跳過預備拍：預備拍是高音，測不到低頻）
   const [source] = accompanimentSources(ctx);
-  assert.deepEqual(source.started[0], [2]);
+  assert.deepEqual(source.started[0], [2, CONFIG.leadIn]);
   assert.deepEqual(source.stopped[0], [end]);
 });
 

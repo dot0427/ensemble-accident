@@ -18,7 +18,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面、`audio/` 共用的 AudioContext、樂器合成、伴奏），可調數值都在 `src/game/config.js`（題目曲線的休止門檻是 `chartRestGap`；版面是 `barX`、`leadIn`（＝伴奏的一小節）、`trackLineWidth`、`character…`、`characters`；手勢是 `gesture…` 開頭的值；麥克風的門檻差距、吹氣換算等是 `mic…` 開頭的值；聲音是 `sound…`、`accompaniment…`、`keyboardBreath`）。兩種樂器的音色在 `src/audio/instruments.js`
   - 開始畫面可以選音高用手勢或鍵盤；手勢模式下畫面下方有攝影機預覽，顯示分界線、作用範圍和偵測速度（GPU／CPU、每秒幾次、偵測 ms、延遲 ms）
   - 開始畫面也可以選吹氣用麥克風或鍵盤。「設定麥克風」打開設定畫面（量底噪 → 對著 1P 吹 → 對著 2P 吹 → 試吹），現場開場做一次，設定存在瀏覽器的 localStorage（`ensemble.mics`），重新整理後直接沿用
-  - **現場檢查喇叭漏音**：麥克風設定的試吹步驟按「播放測試聲」（伴奏＋兩個樂器的最低音，播 4 秒），用遊戲時的喇叭音量。播放時音量條不可以碰到門檻線，碰到就把喇叭轉小聲、拿遠或轉向，或讓麥克風更靠近嘴巴，再測一次
+  - **現場檢查喇叭漏音**：麥克風設定的試吹步驟按「播放測試聲」（伴奏的和弦＋兩個樂器的最低音，後半段破音，播 4 秒），用遊戲時的喇叭音量。播放時音量條不可以碰到門檻線，碰到就把喇叭轉小聲、拿遠或轉向，或讓麥克風更靠近嘴巴，再測一次
   - 麥克風設定跟網址綁在一起：`localhost` 和 GitHub Pages 要各設定一次，現場用哪個網址開就在那個網址設定
   - 自動測試：專案根目錄執行 `node --test tests/`（Node.js 內建，不用安裝套件）。**要加 `tests/`**，不加的話 Node 會把 `tools/offline_test/offline_test.js` 也當成測試檔
   - 後續步驟：判定回饋（PERFECT／GOOD／BAD、表情）→ 色塊生長 → 雙人融合（使用者 2026-12-27 定的順序）；軟糖人物（網格變形）先不做
