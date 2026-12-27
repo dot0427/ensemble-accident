@@ -40,6 +40,13 @@ export const CONFIG = {
   // 平滑（One Euro filter）：minCutoff 越小越不抖但越黏；beta 越大，手快速移動時越跟得上
   gestureFilter: { minCutoff: 1.0, beta: 5, dCutoff: 1.0 },
 
+  // ---------- 聲音：設計見 docs/superpowers/specs/2026-12-27-sound-design.md（樂器音色在 src/audio/instruments.js） ----------
+  soundWrongGrace: 0.2,       // 休止中連續吹超過幾秒才破音（句尾多吹一點點不會破音）
+  soundGlide: 0.02,           // 音高、音量、破音量平滑跟上的時間常數（秒）：越小越跟手，太小可能有雜音
+  accompanimentGain: 1.5,     // 伴奏音量（音檔本身偏小聲，邊聽邊調）
+  accompanimentSrc: 'assets/audio/twinkle-accompaniment.mp3', // 伴奏檔案（相對於 index.html）
+  soundTestSeconds: 4,        // 麥克風設定畫面的「播放測試聲」播幾秒
+
   // ---------- 麥克風吹氣：設計見 docs/superpowers/specs/2026-12-23-mic-breath-design.md ----------
   micLowpassHz: 250,          // 低通濾波截止頻率（Hz）：只看吹氣的低頻風聲，不看整體音量
   micCalibrateSeconds: 2,     // 量底噪要安靜幾秒
