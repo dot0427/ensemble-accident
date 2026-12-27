@@ -74,7 +74,10 @@ game.setCharacters(CONFIG.characters.map(({ src, outlet, mirror }) => {
 const tracker = new HandTracker({ inputs: gestures, config: CONFIG, onError: onGestureError, onChange: showGestureStatus });
 const preview = new Preview({ canvas: $('preview'), tracker, inputs: gestures, config: CONFIG });
 const micManager = new MicManager({ inputs: mics, config: CONFIG, onError: onMicError, onChange: showMicStatus });
-const micSetup = new MicSetupScreen({ root: $('micSetupScreen'), onDone: onMicSetupDone, onCancel: closeMicSetup });
+const micSetup = new MicSetupScreen({
+  root: $('micSetupScreen'), onDone: onMicSetupDone, onCancel: closeMicSetup,
+  onSoundTest: () => audio.playTest(),
+});
 // 開發用：在 Console 可以用 __tracker、__mics 檢查狀態、模擬攝影機中斷（見實作計畫的瀏覽器驗證）
 window.__tracker = tracker;
 window.__mics = micManager;
