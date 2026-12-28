@@ -313,10 +313,13 @@ $('btnTitle').addEventListener('click', () => {
 });
 
 /** 歌曲結束：顯示兩位玩家的命中率和吐槽 */
-function showResults(rates) {
-  rates.forEach((rate, i) => {
+/** 結算：每位玩家的命中率、吐槽（只看命中率），以及最高 Combo 和四種判定各幾個 */
+function showResults(results) {
+  results.forEach(({ rate, maxCombo, counts }, i) => {
     $(`rate${i + 1}`).textContent = Math.round(rate * 100) + '%';
     $(`roast${i + 1}`).textContent = pickRoast(rate);
+    $(`stats${i + 1}`).textContent = `最高 Combo ${maxCombo}\n`
+      + `PERFECT ${counts.perfect} · GOOD ${counts.good} · BAD ${counts.bad} · MISS ${counts.miss}`;
   });
   $('resultScreen').hidden = false;
 }

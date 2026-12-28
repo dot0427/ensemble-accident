@@ -19,7 +19,7 @@ export class Game {
    * @param chart    譜面（例如 TWINKLE）
    * @param config   設定（CONFIG）
    * @param players  [Player, Player]
-   * @param onFinish 歌曲結束時呼叫，參數是兩位玩家的命中率 [0–1, 0–1]
+   * @param onFinish 歌曲結束時呼叫，參數是兩位玩家的結果 [{ rate: 命中率 0–1, maxCombo, counts: { perfect, good, bad, miss } }, …]
    * @param audio    聲音總管（AudioEngine），沒有就是 null（靜音）
    */
   constructor({ canvas, chart, config, players, onFinish, audio = null }) {
@@ -63,7 +63,7 @@ export class Game {
     // 留 0.1 秒讓瀏覽器排程，伴奏才會準時從頭播。伴奏的第 0 秒 ＝ 歌曲時間 -leadIn（預備拍開始）
     this.startTime = this.audioCtx.currentTime + 0.1;
     this.audio?.startSong(this.startTime);
-    this.players.forEach((p, i) => p.reset(this.tracksByPlayer[i].segments.length));
+    this.players.forEach((p, i) => p.reset(this.tracksByPlayer[i], this.config));
     this.prevTime = this.songTime();
     if (!this.running) {
       this.running = true;
@@ -96,7 +96,11 @@ export class Game {
     if (t > this.duration + this.config.endPadding) {
       this.running = false;
       this.audio?.stopSong();  // 伴奏淡出、兩人的聲音靜音
-      this.onFinish(this.players.map((p, i) => p.hitRate(this.tracksByPlayer[i])));
+      this.onFinish(this.players.map((p, i) => ({
+        rate: p.hitRate(this.tracksByPlayer[i]),
+        maxCombo: p.maxCombo,
+        counts: { ...p.counts },
+      })));
       return;
     }
     requestAnimationFrame(this.frame);
