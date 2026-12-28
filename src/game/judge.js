@@ -53,7 +53,9 @@ export function classify(input, target, config) {
  * 不然片段最後那一小段會因為 t 已經在休止而整段不算。
  * 一幀很短（60 Hz 是 16 ms），所以不在 [tPrev, t) 中間重新取樣。
  *
- * @returns {{ state: string, lit: Array<{ segmentIndex: number, from: number, to: number }> }}
+ * lit 的每一筆也帶著判定時取樣的曲線高度 target，grade.js 用它算「吹得多準」（誤差）。
+ *
+ * @returns {{ state: string, lit: Array<{ segmentIndex: number, from: number, to: number, target: number }> }}
  */
 export function judgeFrame(track, input, tPrev, t, config) {
   const state = classify(input, sampleTrack(track, t), config);
@@ -66,7 +68,7 @@ export function judgeFrame(track, input, tPrev, t, config) {
       if (from >= to) return; // 這個片段和 [tPrev, t) 沒有重疊
       // 片段的範圍不含 end，所以取樣時間最晚是 end 前一點點
       const target = sampleTrack(track, Math.min(t, seg.end - 1e-9));
-      if (isOnPitch(input, target, config)) lit.push({ segmentIndex: i, from, to });
+      if (isOnPitch(input, target, config)) lit.push({ segmentIndex: i, from, to, target });
     });
   }
   return { state, lit };

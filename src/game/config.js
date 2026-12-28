@@ -43,6 +43,13 @@ export const CONFIG = {
   // 平滑（One Euro filter）：minCutoff 越小越不抖但越黏；beta 越大，手快速移動時越跟得上
   gestureFilter: { minCutoff: 1.0, beta: 5, dCutoff: 1.0 },
 
+  // ---------- 判定回饋：設計見 docs/superpowers/specs/2026-12-28-feedback-design.md ----------
+  // 每個音結束時給一個判定（只是視覺回饋，不影響命中率）
+  gradePerfectLit: 0.8,       // PERFECT：這個音至少亮幾成
+  gradePerfectError: 0.04,    // PERFECT：亮的時候平均誤差最多多少（pitch 單位；容差是 0.10，0.04 約 0.4 個半音）
+  gradeGoodLit: 0.5,          // GOOD：這個音至少亮幾成
+  gradeMinBlow: 0.1,          // 這個音裡至少吹幾秒才算 BAD（不到就是 MISS，例如上一個音吹過頭剛碰到）
+
   // ---------- 聲音：設計見 docs/superpowers/specs/2026-12-27-sound-design.md（樂器音色在 src/audio/instruments.js） ----------
   soundWrongGrace: 0.2,       // 休止中連續吹超過幾秒才破音（句尾多吹一點點不會破音）
   soundGlide: 0.02,           // 音高、音量、破音量平滑跟上的時間常數（秒）：越小越跟手，太小可能有雜音
