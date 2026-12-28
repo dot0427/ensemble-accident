@@ -41,6 +41,7 @@ function fakeCtx() {
       : key === 'fillText' ? (t) => texts.push(t)
       : key === 'drawImage' ? (img) => { images.push(img); ops.push({ op: 'image' }); }
       : key === 'stroke' ? () => ops.push({ op: 'stroke', strokeStyle: obj.strokeStyle, lineWidth: obj.lineWidth, lineCap: obj.lineCap })
+      : key === 'scale' ? (x, y) => ops.push({ op: 'scale', x, y })
       : key === 'ops' ? ops
       : key in obj ? obj[key] : () => {},
     set: (obj, key, v) => { obj[key] = v; return true; },
@@ -49,7 +50,7 @@ function fakeCtx() {
 
 test('active 為 false 的玩家，畫面出現「找不到手」；active 為 true 不出現', () => {
   const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
-  const player = active => ({ last: { breath: 0, pitch: 0.5, active }, lit: track.segments.map(() => []), hitRate: () => 0 });
+  const player = active => ({ last: { breath: 0, pitch: 0.5, active }, lit: track.segments.map(() => []), hitRate: () => 0, lastGrade: null, combo: 0 });
   const ctx = fakeCtx();
   drawFrame(ctx, { width: 1000, height: 600 }, { tracksByPlayer: [track, track], players: [player(false), player(true)], t: 0, config: CONFIG });
   assert.equal(ctx.texts.filter(t => t.includes('找不到手')).length, 1);
@@ -58,7 +59,7 @@ test('active 為 false 的玩家，畫面出現「找不到手」；active 為 t
 /** drawFrame 需要的最少狀態：兩條曲線、兩位不動的玩家 */
 function frameState(characters) {
   const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
-  const player = { last: { breath: 0, pitch: 0.5, active: true }, lit: track.segments.map(() => []), hitRate: () => 0 };
+  const player = { last: { breath: 0, pitch: 0.5, active: true }, lit: track.segments.map(() => []), hitRate: () => 0, lastGrade: null, combo: 0 };
   return { tracksByPlayer: [track, track], players: [player, player], t: 0, config: CONFIG, characters };
 }
 const loadedImage = { complete: true, naturalWidth: 328, naturalHeight: 774 };
@@ -127,4 +128,47 @@ test('題目曲線畫在人物後面', () => {
   const lastTrack = ops.map(o => o.op === 'stroke' && o.lineWidth === thickness).lastIndexOf(true);
   const firstImage = ops.map(o => o.op).indexOf('image');
   assert.ok(lastTrack >= 0 && firstImage > lastTrack, `最後一筆曲線 ${lastTrack}、第一張人物 ${firstImage}`);
+});
+
+// ---------- 角落（判定回饋）----------
+
+const faceCells = CONFIG.characters.map(c => c.faces.cells);
+/** 角落測試用的狀態：1P、2P 各自的最近一次判定和 Combo；人物圖沒載入，表情圖用 faceImage 決定 */
+function cornerState({ lastGrade = null, combo = 0, faceImage = { complete: false } } = {}) {
+  const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
+  const player = { last: { breath: 0, pitch: 0.5, active: true }, lit: track.segments.map(() => []), hitRate: () => 0, lastGrade, combo };
+  const characters = [0, 1].map(i => ({ image: { complete: false }, outlet: { x: 0, y: 0 }, mirror: i === 1, faceImage, faces: faceCells[i] }));
+  return { tracksByPlayer: [track, track], players: [player, player], t: 0.2, config: CONFIG, characters, faces: ['happy', 'happy'] };
+}
+
+test('角落畫判定字；Combo 2 以上才畫', () => {
+  const one = fakeCtx();
+  drawFrame(one, { width: 1600, height: 900 }, cornerState({ lastGrade: { grade: 'perfect', time: 0, noteIndex: 0, combo: 1 }, combo: 1 }));
+  assert.ok(one.texts.includes('PERFECT'));
+  assert.equal(one.texts.filter(t => t.includes('COMBO')).length, 0);
+  const two = fakeCtx();
+  drawFrame(two, { width: 1600, height: 900 }, cornerState({ lastGrade: { grade: 'perfect', time: 0, noteIndex: 1, combo: 2 }, combo: 2 }));
+  assert.ok(two.texts.includes('2 COMBO'));
+});
+
+test('命中率移到角落第三行（字和原本一樣）', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, cornerState());
+  assert.ok(ctx.texts.includes('1P　命中率 0%'));
+  assert.ok(ctx.texts.includes('2P　命中率 0%'));
+});
+
+test('表情圖還沒載入也照畫字、不丟例外', () => {
+  const ctx = fakeCtx();
+  assert.doesNotThrow(() => drawFrame(ctx, { width: 1600, height: 900 },
+    cornerState({ lastGrade: { grade: 'perfect', time: 0, noteIndex: 0, combo: 1 } })));
+  assert.ok(ctx.texts.includes('PERFECT'));
+  assert.equal(ctx.images.length, 0);
+});
+
+test('表情圖載入後畫兩張表情，2P 的表情左右翻轉', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, cornerState({ faceImage: { complete: true, naturalWidth: 326, naturalHeight: 798 } }));
+  assert.equal(ctx.images.length, 2);
+  assert.equal(ctx.ops.filter(o => o.op === 'scale' && o.x === -1 && o.y === 1).length, 1);
 });

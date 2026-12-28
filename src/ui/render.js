@@ -10,6 +10,7 @@
 import { isBlowing } from '../game/judge.js';
 import { sampleTrack } from '../game/track.js';
 import { placeCharacter } from './layout.js';
+import { drawCorner } from './feedback.js';
 
 // 畫曲線時每隔幾秒取樣一個點（1/60 秒：捲動一幀大約走這麼多，線看起來是平滑的）
 const SAMPLE_STEP = 1 / 60;
@@ -67,7 +68,7 @@ export function visibleTimeRange(t, config) {
  *
  * 圖層由下到上：底色 → 中央虛線 → 灰色曲線 → 亮的片段 → 人物 → 偵測條 → 連接線 → 音高點 → 文字
  */
-export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config, characters = [] }) {
+export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config, characters = [], faces = ['normal', 'normal'] }) {
   ctx.fillStyle = COLORS.paper;
   ctx.fillRect(0, 0, width, height);
 
@@ -94,8 +95,12 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
     if (placements[i]) drawConnector(ctx, placements[i], player, i, width, height, config);
     drawPlayerDot(ctx, player, i, width, height, config);
     drawLostHint(ctx, player, i, width, height, config);
-    drawHitRate(ctx, player, tracksByPlayer[i], i, width);
   });
+
+  // 最上層：上方兩角的判定回饋（表情、判定字、Combo、命中率），見 feedback.js
+  players.forEach((player, i) => drawCorner(ctx, {
+    player, playerIndex: i, track: tracksByPlayer[i], face: faces[i], character: characters[i], t, view: { width, height }, config,
+  }));
 }
 
 /** 中央的虛線（之後兩人色塊相遇的地方） */
@@ -233,14 +238,4 @@ function drawLostHint(ctx, player, playerIndex, width, height, config) {
   ctx.textBaseline = 'middle';
   ctx.textAlign = playerIndex === 0 ? 'left' : 'right';
   ctx.fillText('找不到手', playerIndex === 0 ? x + 22 : x - 22, y);
-}
-
-/** 左上角（1P）、右上角（2P）顯示目前累積的命中率 */
-function drawHitRate(ctx, player, track, playerIndex, width) {
-  const text = `${playerIndex + 1}P　命中率 ${Math.round(player.hitRate(track) * 100)}%`;
-  ctx.font = '600 20px "PingFang TC", "Microsoft JhengHei", sans-serif';
-  ctx.fillStyle = COLORS.player[playerIndex];
-  ctx.textBaseline = 'top';
-  ctx.textAlign = playerIndex === 0 ? 'left' : 'right';
-  ctx.fillText(text, playerIndex === 0 ? 24 : width - 24, 24);
 }

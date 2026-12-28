@@ -26,8 +26,32 @@ export const CONFIG = {
   // 人物圖：[1P, 2P]。outlet 是樂器出口在「原圖」的像素座標（翻轉前），連接線從這一點連到音高點。
   // 出口是 Claude 看圖估的，在瀏覽器裡對準樂器再微調；換圖要重新量（見 assets/characters/README.md）
   characters: [
-    { src: 'assets/characters/recorder-player.png', outlet: { x: 232, y: 155 }, mirror: false }, // 1P：直笛下端
-    { src: 'assets/characters/sax-player.png', outlet: { x: 240, y: 245 }, mirror: true },       // 2P：薩克斯風喇叭口，翻轉成面向左
+    // faces：角落表情圖（直排四格）每一格的範圍，單位是原圖像素。x 用同一個左邊界，換格時臉才不會左右跳；
+    // 寬度到那一格最右邊有圖的地方（驚嘆號、♪ 等符號寬度不同）。換圖要重新量（見 assets/characters/README.md）
+    {
+      src: 'assets/characters/recorder-player.png', outlet: { x: 232, y: 155 }, mirror: false, // 1P：直笛下端
+      faces: {
+        src: 'assets/characters/recorder-faces.png',
+        cells: {
+          normal: { x: 25, y: 18, w: 220, h: 176 },
+          happy: { x: 25, y: 207, w: 278, h: 182 },
+          surprised: { x: 25, y: 406, w: 251, h: 181 },
+          note: { x: 25, y: 605, w: 263, h: 177 },
+        },
+      },
+    },
+    {
+      src: 'assets/characters/sax-player.png', outlet: { x: 240, y: 245 }, mirror: true, // 2P：薩克斯風喇叭口，翻轉成面向左
+      faces: {
+        src: 'assets/characters/sax-faces.png',
+        cells: {
+          normal: { x: 43, y: 22, w: 206, h: 173 },
+          happy: { x: 43, y: 218, w: 227, h: 168 },
+          surprised: { x: 43, y: 406, w: 221, h: 177 },
+          note: { x: 43, y: 605, w: 235, h: 176 },
+        },
+      },
+    },
   ],
 
   // ---------- 手勢（MediaPipe）：設計見 docs/superpowers/specs/2026-12-18-gesture-pitch-design.md ----------
@@ -51,6 +75,16 @@ export const CONFIG = {
   gradeMinBlow: 0.1,          // 這個音裡至少吹幾秒才算 BAD（不到就是 MISS，例如上一個音吹過頭剛碰到）
   faceMinHold: 1,             // 角落表情換了之後至少停幾秒才可以再換（避免快速閃爍）
   faceIdleAfter: 2.5,         // 最後一個判定之後幾秒回到一般臉（句子之間不會回到一般臉）
+  feedbackPop: 0.15,          // 判定字出現時從 1.3 倍縮回原大小要幾秒
+  feedbackHold: 0.8,          // 判定字從出現起停幾秒（包含彈出的時間），之後開始淡出
+  feedbackFade: 0.3,          // 判定字淡出要幾秒
+  // 角落版面：都是「舞台高度」的比例，跟著 16:9 舞台縮放。三行字要在偵測條頂端（高度 12%）以上，才不會蓋到偵測條
+  cornerMargin: 0.015,        // 離畫面邊緣多遠
+  cornerFaceHeight: 0.17,     // 表情多高（在偵測條外側，可以比 12% 高）
+  cornerGap: 0.012,           // 表情和字的間距
+  cornerWord: { top: 0.015, size: 0.05 },   // 判定字（PERFECT 等）：上緣、字的大小
+  cornerCombo: { top: 0.07, size: 0.025 },  // N COMBO
+  cornerRate: { top: 0.098, size: 0.018 },  // 命中率
 
   // ---------- 聲音：設計見 docs/superpowers/specs/2026-12-27-sound-design.md（樂器音色在 src/audio/instruments.js） ----------
   soundWrongGrace: 0.2,       // 休止中連續吹超過幾秒才破音（句尾多吹一點點不會破音）
