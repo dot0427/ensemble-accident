@@ -69,15 +69,28 @@ test('每一幀都更新聲音（玩家、題目曲線、歌曲時間、和上�
   assert.ok(near(dt, 1));
 });
 
-test('歌曲結束時伴奏停止、進結算', async () => {
+test('歌曲結束時伴奏停止、進結算：每位玩家帶著命中率、最高 Combo、四種判定次數（加起來是 42）', async () => {
   audioCtx.currentTime = 10;
   const audio = fakeAudio();
   const { game, finished } = makeGame(audio);
   await game.start();
-  audioCtx.currentTime = 10.1 + CONFIG.leadIn + game.duration + CONFIG.endPadding + 0.5;
-  game.frame();
+  // 每 1/60 秒跑一幀直到結束（玩家一直不吹 → 每個音都是 MISS）
+  const end = 10.1 + CONFIG.leadIn + game.duration + CONFIG.endPadding + 0.1;
+  for (let k = 1; finished.length === 0 && 10 + k / 60 < end + 1; k++) {
+    audioCtx.currentTime = 10 + k / 60;
+    game.frame();
+  }
   assert.equal(audio.calls.stopSong.length, 1);
   assert.equal(finished.length, 1);
+  const results = finished[0];
+  assert.equal(results.length, 2);
+  for (const r of results) {
+    assert.equal(r.rate, 0);
+    assert.equal(r.maxCombo, 0);
+    const { perfect, good, bad, miss } = r.counts;
+    assert.equal(perfect + good + bad + miss, 42);
+    assert.equal(miss, 42);
+  }
 });
 
 test('沒有聲音總管也能玩', async () => {
@@ -99,4 +112,13 @@ test('伴奏一直載入不完：最多等 accompanimentMaxWait 秒就開始（�
   });
   await game.start();
   assert.equal(audio.calls.startSong.length, 1);
+});
+
+test('再玩一次：表情回到一般臉', async () => {
+  audioCtx.currentTime = 10;
+  const { game } = makeGame(fakeAudio());
+  await game.start();
+  game.faceStates[0].update({ grade: 'perfect', time: 0, noteIndex: 0, combo: 1 }, 0);
+  await game.start();
+  assert.equal(game.faceStates[0].update(null, 0), 'normal');
 });

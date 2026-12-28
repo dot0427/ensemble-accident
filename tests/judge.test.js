@@ -56,20 +56,20 @@ test('片段中不吹是漏吹', () => {
 test('一幀跨過片段開頭，只從開頭算', () => {
   const r = judgeFrame(rest, blowOn, 1.9, 2.1, C);
   assert.equal(r.state, STATE.HIT);
-  assert.deepEqual(r.lit, [{ segmentIndex: 1, from: 2, to: 2.1 }]);
+  assert.deepEqual(r.lit, [{ segmentIndex: 1, from: 2, to: 2.1, target: 0.5 }]);
 });
 
 test('一幀跨過片段結尾，只亮到結尾（最後一幀不會漏掉）', () => {
   const r = judgeFrame(rest, blowOn, 0.9, 1.2, C);
   assert.equal(r.state, STATE.WRONG_TIMING); // t = 1.2 已經在休止
-  assert.deepEqual(r.lit, [{ segmentIndex: 0, from: 0.9, to: 1 }]);
+  assert.deepEqual(r.lit, [{ segmentIndex: 0, from: 0.9, to: 1, target: 0.5 }]);
 });
 
 test('一幀跨兩個片段，分成兩段記', () => {
   const r = judgeFrame(rest, blowOn, 0.9, 2.1, C);
   assert.deepEqual(r.lit, [
-    { segmentIndex: 0, from: 0.9, to: 1 },
-    { segmentIndex: 1, from: 2, to: 2.1 },
+    { segmentIndex: 0, from: 0.9, to: 1, target: 0.5 },
+    { segmentIndex: 1, from: 2, to: 2.1, target: 0.5 },
   ]);
 });
 
@@ -116,4 +116,11 @@ test('60 Hz 和 144 Hz 命中率差距在 1% 內', () => {
   assert.ok(r60 > 0.97, `60 Hz 命中率 ${r60}`);
   assert.ok(r144 > 0.97, `144 Hz 命中率 ${r144}`);
   assert.ok(Math.abs(r60 - r144) < 0.01, `差距 ${Math.abs(r60 - r144)}`);
+});
+
+test('judgeFrame 亮的每一筆帶著判定用的曲線高度（grade.js 算誤差用）', () => {
+  const flat = buildTrack([{ start: 0, end: 1, pitch: 0.5 }], C);
+  const r = judgeFrame(flat, { breath: 100, pitch: 0.52, active: true }, 0.4, 0.45, C);
+  assert.equal(r.lit.length, 1);
+  assert.equal(r.lit[0].target, 0.5);
 });

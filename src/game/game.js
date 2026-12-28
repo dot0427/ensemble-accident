@@ -12,6 +12,7 @@ import { getAudioContext } from '../audio/context.js';
 import { buildTimedNotes } from './chart.js';
 import { buildTrack, trackDuration } from './track.js';
 import { drawFrame } from '../ui/render.js';
+import { FaceState } from '../ui/feedback.js';
 
 export class Game {
   /**
@@ -19,7 +20,7 @@ export class Game {
    * @param chart    譜面（例如 TWINKLE）
    * @param config   設定（CONFIG）
    * @param players  [Player, Player]
-   * @param onFinish 歌曲結束時呼叫，參數是兩位玩家的命中率 [0–1, 0–1]
+   * @param onFinish 歌曲結束時呼叫，參數是兩位玩家的結果 [{ rate: 命中率 0–1, maxCombo, counts: { perfect, good, bad, miss } }, …]
    * @param audio    聲音總管（AudioEngine），沒有就是 null（靜音）
    */
   constructor({ canvas, chart, config, players, onFinish, audio = null }) {
@@ -33,6 +34,7 @@ export class Game {
     this.duration = Math.max(...this.tracksByPlayer.map(trackDuration));
     this.view = { width: canvas.clientWidth, height: canvas.clientHeight };
     this.characters = []; // 人物圖（main.js 載入後用 setCharacters 交進來）
+    this.faceStates = players.map(() => new FaceState(config)); // 每位玩家角落的表情（見 feedback.js）
     this.audioCtx = null;
     this.running = false;
     this.frame = this.frame.bind(this); // requestAnimationFrame 呼叫時 this 才會指向這個物件
@@ -63,7 +65,8 @@ export class Game {
     // 留 0.1 秒讓瀏覽器排程，伴奏才會準時從頭播。伴奏的第 0 秒 ＝ 歌曲時間 -leadIn（預備拍開始）
     this.startTime = this.audioCtx.currentTime + 0.1;
     this.audio?.startSong(this.startTime);
-    this.players.forEach((p, i) => p.reset(this.tracksByPlayer[i].segments.length));
+    this.players.forEach((p, i) => p.reset(this.tracksByPlayer[i], this.config));
+    this.faceStates.forEach(f => f.reset());
     this.prevTime = this.songTime();
     if (!this.running) {
       this.running = true;
@@ -85,8 +88,12 @@ export class Game {
     this.audio?.update(this.players, this.tracksByPlayer, t, t - this.prevTime);
     this.prevTime = t;
 
+    // 角落表情：照最近一次判定換（至少停一下，避免閃爍）
+    const faces = this.faceStates.map((f, i) => f.update(this.players[i].lastGrade, t));
+
     drawFrame(this.ctx, this.view, {
       tracksByPlayer: this.tracksByPlayer,
+      faces,
       players: this.players,
       t,
       config: this.config,
@@ -96,7 +103,11 @@ export class Game {
     if (t > this.duration + this.config.endPadding) {
       this.running = false;
       this.audio?.stopSong();  // 伴奏淡出、兩人的聲音靜音
-      this.onFinish(this.players.map((p, i) => p.hitRate(this.tracksByPlayer[i])));
+      this.onFinish(this.players.map((p, i) => ({
+        rate: p.hitRate(this.tracksByPlayer[i]),
+        maxCombo: p.maxCombo,
+        counts: { ...p.counts },
+      })));
       return;
     }
     requestAnimationFrame(this.frame);

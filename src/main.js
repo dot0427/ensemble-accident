@@ -64,11 +64,15 @@ const game = new Game({ canvas, chart: TWINKLE, config: CONFIG, players, onFinis
 
 // 人物圖：照 config 的 characters 載入（路徑相對於 index.html）。
 // 不用等載入完成：render.js 每幀檢查圖片好了沒，還沒好就先不畫人物，遊戲照常進行
-game.setCharacters(CONFIG.characters.map(({ src, outlet, mirror }) => {
+// 表情圖（直排四格）也一起載入，角落的判定回饋用（見 src/ui/feedback.js）
+game.setCharacters(CONFIG.characters.map(({ src, outlet, mirror, faces }) => {
   const image = new Image();
   image.onerror = () => console.warn('人物圖載入失敗：' + src);
   image.src = src;
-  return { image, outlet, mirror };
+  const faceImage = new Image();
+  faceImage.onerror = () => console.warn('表情圖載入失敗：' + faces.src);
+  faceImage.src = faces.src;
+  return { image, outlet, mirror, faceImage, faces: faces.cells };
 }));
 
 const tracker = new HandTracker({ inputs: gestures, config: CONFIG, onError: onGestureError, onChange: showGestureStatus });
@@ -312,11 +316,13 @@ $('btnTitle').addEventListener('click', () => {
   $('titleScreen').hidden = false;
 });
 
-/** 歌曲結束：顯示兩位玩家的命中率和吐槽 */
-function showResults(rates) {
-  rates.forEach((rate, i) => {
+/** 結算：每位玩家的命中率、吐槽（只看命中率），以及最高 Combo 和四種判定各幾個 */
+function showResults(results) {
+  results.forEach(({ rate, maxCombo, counts }, i) => {
     $(`rate${i + 1}`).textContent = Math.round(rate * 100) + '%';
     $(`roast${i + 1}`).textContent = pickRoast(rate);
+    $(`stats${i + 1}`).textContent = `最高 Combo ${maxCombo}\n`
+      + `PERFECT ${counts.perfect} · GOOD ${counts.good}\nBAD ${counts.bad} · MISS ${counts.miss}`;  // 分兩行，卡片窄時才不會斷在奇怪的地方
   });
   $('resultScreen').hidden = false;
 }
