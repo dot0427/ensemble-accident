@@ -15,6 +15,7 @@ import { Preview } from './ui/preview.js';
 import { MicSetupScreen } from './ui/micSetupScreen.js';
 import { pickRoast } from './ui/roast.js';
 import { fitStage } from './ui/layout.js';
+import { AudioEngine } from './audio/engine.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage');
@@ -55,7 +56,11 @@ const mics = [new MicInput({ config: CONFIG }), new MicInput({ config: CONFIG })
 // 兩位玩家：同一個類別開兩個
 const players = [new Player(0, keyboards[0]), new Player(1, keyboards[1])];
 
-const game = new Game({ canvas, chart: TWINKLE, config: CONFIG, players, onFinish: showResults });
+// 聲音總管：頁面打開就開始載入伴奏（解碼不需要等使用者點擊），按開始時通常已經好了
+const audio = new AudioEngine();
+audio.load();
+window.__audio = audio; // 方便在 Console 檢查聲音（例如 __audio.buffer、__audio.voices）
+const game = new Game({ canvas, chart: TWINKLE, config: CONFIG, players, onFinish: showResults, audio });
 
 // 人物圖：照 config 的 characters 載入（路徑相對於 index.html）。
 // 不用等載入完成：render.js 每幀檢查圖片好了沒，還沒好就先不畫人物，遊戲照常進行
@@ -69,7 +74,10 @@ game.setCharacters(CONFIG.characters.map(({ src, outlet, mirror }) => {
 const tracker = new HandTracker({ inputs: gestures, config: CONFIG, onError: onGestureError, onChange: showGestureStatus });
 const preview = new Preview({ canvas: $('preview'), tracker, inputs: gestures, config: CONFIG });
 const micManager = new MicManager({ inputs: mics, config: CONFIG, onError: onMicError, onChange: showMicStatus });
-const micSetup = new MicSetupScreen({ root: $('micSetupScreen'), onDone: onMicSetupDone, onCancel: closeMicSetup });
+const micSetup = new MicSetupScreen({
+  root: $('micSetupScreen'), onDone: onMicSetupDone, onCancel: closeMicSetup,
+  onSoundTest: () => audio.playTest(),
+});
 // 開發用：在 Console 可以用 __tracker、__mics 檢查狀態、模擬攝影機中斷（見實作計畫的瀏覽器驗證）
 window.__tracker = tracker;
 window.__mics = micManager;

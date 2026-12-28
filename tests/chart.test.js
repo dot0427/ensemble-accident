@@ -49,3 +49,8 @@ test('小星星變成 6 個片段（每句一個）', () => {
   const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
   assert.equal(track.segments.length, 6);
 });
+
+test('預備時間剛好是伴奏的一小節（4 拍）：預備拍打完，第一個音剛好到偵測條', () => {
+  // 換歌或改 BPM 時，config.js 的 leadIn 和伴奏音檔都要一起改
+  assert.ok(Math.abs(CONFIG.leadIn - beatsToSeconds(4, TWINKLE.bpm)) < 1e-9);
+});

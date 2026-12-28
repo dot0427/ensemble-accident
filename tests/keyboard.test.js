@@ -31,9 +31,9 @@ test('初始音高：最接近中間（0.5）的格子', () => {
   assert.deepEqual(kb.read(), { breath: 0, pitch: 0.5, active: true });
 });
 
-test('按住空白鍵吹氣、放開停止', () => {
+test('按住空白鍵吹氣（中等力度 80，不會觸發直笛的尖叫）、放開停止', () => {
   down(' ');
-  assert.equal(kb.read().breath, 100);
+  assert.equal(kb.read().breath, 80);
   up(' ');
   assert.equal(kb.read().breath, 0);
 });
