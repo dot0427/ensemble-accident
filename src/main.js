@@ -316,7 +316,6 @@ $('btnTitle').addEventListener('click', () => {
   $('titleScreen').hidden = false;
 });
 
-/** 歌曲結束：顯示兩位玩家的命中率和吐槽 */
 /** 結算：每位玩家的命中率、吐槽（只看命中率），以及最高 Combo 和四種判定各幾個 */
 function showResults(results) {
   results.forEach(({ rate, maxCombo, counts }, i) => {

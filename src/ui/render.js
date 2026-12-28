@@ -64,9 +64,11 @@ export function visibleTimeRange(t, config) {
  * @param state.tracksByPlayer [1P 的題目曲線, 2P 的題目曲線]（見 track.js）
  * @param state.players       [Player, Player]
  * @param state.t             現在的歌曲時間（秒）
- * @param state.characters    [1P 的人物, 2P 的人物]，每個是 { image, outlet, mirror } 或 null；可以省略
+ * @param state.characters    [1P 的人物, 2P 的人物]，每個是 { image, outlet, mirror, faceImage, faces } 或 null；可以省略
+ * @param state.faces         [1P 的表情, 2P 的表情]（'normal'、'happy'、'surprised'、'note'，見 feedback.js 的 FaceState）；可以省略
  *
- * 圖層由下到上：底色 → 中央虛線 → 灰色曲線 → 亮的片段 → 人物 → 偵測條 → 連接線 → 音高點 → 文字
+ * 圖層由下到上：底色 → 中央虛線 → 灰色曲線 → 亮的片段 → 人物 → 偵測條 → 連接線 → 音高點 → 「找不到手」
+ *              → 最上層：上方兩角的判定回饋（表情、判定字、Combo、命中率）
  */
 export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config, characters = [], faces = ['normal', 'normal'] }) {
   ctx.fillStyle = COLORS.paper;

@@ -143,9 +143,14 @@ function drawFace(ctx, character, face, playerIndex, layout) {
   }
 }
 
-/** 一行字（垂直置中在 row 的範圍內） */
-function setFont(ctx, size, weight = 900) {
-  ctx.font = `${weight} ${size}px "Arial Black", "PingFang TC", "Microsoft JhengHei", sans-serif`;
+/** 判定字和 Combo 用的英文粗體字（Arial Black） */
+const DISPLAY_FONT = '"Arial Black", "PingFang TC", "Microsoft JhengHei", sans-serif';
+/** 命中率用的中文字型（和開始畫面、原本角落的字一樣）：英數也用它畫，一行裡粗細才一致 */
+const TEXT_FONT = '"PingFang TC", "Microsoft JhengHei", sans-serif';
+
+/** 設定字型：粗細、大小（跟著舞台縮放的像素）、字型 */
+function setFont(ctx, size, weight = 900, family = DISPLAY_FONT) {
+  ctx.font = `${weight} ${size}px ${family}`;
 }
 
 /**
@@ -192,7 +197,7 @@ export function drawCorner(ctx, { player, playerIndex, track, face, character, t
 
   // 命中率（原本在角落的那行字，縮小放到第三行）
   const { y, size } = rows.rate;
-  setFont(ctx, size, 600);
+  setFont(ctx, size, 600, TEXT_FONT);
   ctx.fillStyle = COLORS.mute;
   ctx.fillText(`${playerIndex + 1}P　命中率 ${Math.round(player.hitRate(track) * 100)}%`, textX, y + size / 2);
 }

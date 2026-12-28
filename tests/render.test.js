@@ -30,15 +30,17 @@ test('visibleTimeRange：題目從邊緣進來到中央消失', () => {
   assert.equal(t1, 12);                                           // leadIn 秒後才會到偵測條的，剛好在邊緣
 });
 
-/** 假的畫布 ctx：記錄 fillText 寫了什麼，其他繪圖方法都當成什麼都不做 */
+/** 假的畫布 ctx：記錄 fillText 寫了什麼（和當時的字型），其他繪圖方法都當成什麼都不做 */
 function fakeCtx() {
   const texts = [];
+  const fonts = []; // 和 texts 一一對應：寫那段字時的 ctx.font
   const images = [];
   const ops = []; // 依序記錄畫了什麼：{ op: 'image' } 或 { op: 'stroke', 當下的線條設定 }
   return new Proxy({}, {
     get: (obj, key) => key === 'texts' ? texts
+      : key === 'fonts' ? fonts
       : key === 'images' ? images
-      : key === 'fillText' ? (t) => texts.push(t)
+      : key === 'fillText' ? (t) => { texts.push(t); fonts.push(obj.font); }
       : key === 'drawImage' ? (img) => { images.push(img); ops.push({ op: 'image' }); }
       : key === 'stroke' ? () => ops.push({ op: 'stroke', strokeStyle: obj.strokeStyle, lineWidth: obj.lineWidth, lineCap: obj.lineCap })
       : key === 'scale' ? (x, y) => ops.push({ op: 'scale', x, y })
@@ -156,6 +158,14 @@ test('命中率移到角落第三行（字和原本一樣）', () => {
   drawFrame(ctx, { width: 1600, height: 900 }, cornerState());
   assert.ok(ctx.texts.includes('1P　命中率 0%'));
   assert.ok(ctx.texts.includes('2P　命中率 0%'));
+});
+
+test('命中率那行用中文字型（不用 Arial Black，英數和中文才一樣粗）', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, cornerState());
+  const font = ctx.fonts[ctx.texts.indexOf('1P　命中率 0%')];
+  assert.ok(!font.includes('Arial Black'), font);
+  assert.ok(font.includes('"PingFang TC", "Microsoft JhengHei"'), font);
 });
 
 test('表情圖還沒載入也照畫字、不丟例外', () => {
