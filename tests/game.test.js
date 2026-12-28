@@ -113,3 +113,12 @@ test('伴奏一直載入不完：最多等 accompanimentMaxWait 秒就開始（�
   await game.start();
   assert.equal(audio.calls.startSong.length, 1);
 });
+
+test('再玩一次：表情回到一般臉', async () => {
+  audioCtx.currentTime = 10;
+  const { game } = makeGame(fakeAudio());
+  await game.start();
+  game.faceStates[0].update({ grade: 'perfect', time: 0, noteIndex: 0, combo: 1 }, 0);
+  await game.start();
+  assert.equal(game.faceStates[0].update(null, 0), 'normal');
+});

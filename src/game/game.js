@@ -12,6 +12,7 @@ import { getAudioContext } from '../audio/context.js';
 import { buildTimedNotes } from './chart.js';
 import { buildTrack, trackDuration } from './track.js';
 import { drawFrame } from '../ui/render.js';
+import { FaceState } from '../ui/feedback.js';
 
 export class Game {
   /**
@@ -33,6 +34,7 @@ export class Game {
     this.duration = Math.max(...this.tracksByPlayer.map(trackDuration));
     this.view = { width: canvas.clientWidth, height: canvas.clientHeight };
     this.characters = []; // 人物圖（main.js 載入後用 setCharacters 交進來）
+    this.faceStates = players.map(() => new FaceState(config)); // 每位玩家角落的表情（見 feedback.js）
     this.audioCtx = null;
     this.running = false;
     this.frame = this.frame.bind(this); // requestAnimationFrame 呼叫時 this 才會指向這個物件
@@ -64,6 +66,7 @@ export class Game {
     this.startTime = this.audioCtx.currentTime + 0.1;
     this.audio?.startSong(this.startTime);
     this.players.forEach((p, i) => p.reset(this.tracksByPlayer[i], this.config));
+    this.faceStates.forEach(f => f.reset());
     this.prevTime = this.songTime();
     if (!this.running) {
       this.running = true;
@@ -85,8 +88,12 @@ export class Game {
     this.audio?.update(this.players, this.tracksByPlayer, t, t - this.prevTime);
     this.prevTime = t;
 
+    // 角落表情：照最近一次判定換（至少停一下，避免閃爍）
+    const faces = this.faceStates.map((f, i) => f.update(this.players[i].lastGrade, t));
+
     drawFrame(this.ctx, this.view, {
       tracksByPlayer: this.tracksByPlayer,
+      faces,
       players: this.players,
       t,
       config: this.config,

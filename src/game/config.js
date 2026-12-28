@@ -49,6 +49,8 @@ export const CONFIG = {
   gradePerfectError: 0.04,    // PERFECT：亮的時候平均誤差最多多少（pitch 單位；容差是 0.10，0.04 約 0.4 個半音）
   gradeGoodLit: 0.5,          // GOOD：這個音至少亮幾成
   gradeMinBlow: 0.1,          // 這個音裡至少吹幾秒才算 BAD（不到就是 MISS，例如上一個音吹過頭剛碰到）
+  faceMinHold: 1,             // 角落表情換了之後至少停幾秒才可以再換（避免快速閃爍）
+  faceIdleAfter: 2.5,         // 最後一個判定之後幾秒回到一般臉（句子之間不會回到一般臉）
 
   // ---------- 聲音：設計見 docs/superpowers/specs/2026-12-27-sound-design.md（樂器音色在 src/audio/instruments.js） ----------
   soundWrongGrace: 0.2,       // 休止中連續吹超過幾秒才破音（句尾多吹一點點不會破音）
