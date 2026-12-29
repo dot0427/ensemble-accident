@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
-import { timeToX, pitchToY, drawFrame, visibleTimeRange, COLORS } from '../src/ui/render.js';
+import { timeToX, pitchToY, drawFrame, visibleTimeRange, COLORS, drawDuetArt } from '../src/ui/render.js';
 import { buildTrack, sampleTrack } from '../src/game/track.js';
 import { Player } from '../src/game/player.js';
 import { shadeColor } from '../src/ui/growth.js';
@@ -47,6 +47,7 @@ function fakeCtx() {
       : key === 'stroke' ? () => ops.push({ op: 'stroke', strokeStyle: obj.strokeStyle, lineWidth: obj.lineWidth, lineCap: obj.lineCap })
       : key === 'scale' ? (x, y) => ops.push({ op: 'scale', x, y })
       : key === 'fill' ? () => ops.push({ op: 'fill', fillStyle: obj.fillStyle })
+      : key === 'fillRect' ? () => ops.push({ op: 'fillRect', fillStyle: obj.fillStyle })
       : key === 'ops' ? ops
       : key in obj ? obj[key] : () => {},
     set: (obj, key, v) => { obj[key] = v; return true; },
@@ -194,6 +195,70 @@ test('再玩一次：reset 後畫面沒有上一局的色塊', () => {
   const after = fakeCtx();
   drawFrame(after, { width: 1600, height: 900 }, state);
   assert.equal(after.ops.filter(isBlockFill).length, 0);
+});
+
+// ---------- 雙人融合 ----------
+
+const coopColorSet = new Set(CONFIG.fusionColors.flatMap(c => [c, shadeColor(c, CONFIG.blockShade)]));
+const playerColorSet = blockColorSet;
+/** 兩人第一個片段的 0–6 秒都亮（2P 可以關掉），中央對應的歌曲時間是 2 */
+function fusionState({ twoLit = true } = {}) {
+  const state = litState();
+  const log = new Map(Array.from({ length: 41 }, (_, k) => [k, 80]));
+  state.players = state.players.map((p, i) => ({
+    ...p, breathLog: log, lit: p.lit.map((_, n) => (n === 0 && (i === 0 || twoLit) ? [[0, 6]] : [])),
+  }));
+  state.t = 2 + CONFIG.leadIn * (0.5 - CONFIG.barX[0]) / CONFIG.barX[0];
+  return state;
+}
+
+test('兩人一起吹對：中央附近出現合作色，中線上有連接面', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, fusionState());
+  assert.ok(ctx.ops.some(o => o.op === 'fill' && coopColorSet.has(o.fillStyle)));
+});
+
+test('只有一人吹對：沒有合作色', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, fusionState({ twoLit: false }));
+  assert.ok(ctx.ops.some(isBlockFill)); // 1P 的色塊還是有畫
+  assert.equal(ctx.ops.filter(o => o.op === 'fill' && coopColorSet.has(o.fillStyle)).length, 0);
+});
+
+test('連接面在兩人的色塊之後、偵測條之前', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, fusionState());
+  const ops = ctx.ops;
+  const coopIdx = ops.map((o, i) => (o.op === 'fill' && coopColorSet.has(o.fillStyle) ? i : -1)).filter(i => i >= 0);
+  const bridge = coopIdx.slice(-2); // 連接面是最後畫的兩個合作色三角形
+  const lastPlayer = ops.map(o => o.op === 'fill' && playerColorSet.has(o.fillStyle)).lastIndexOf(true);
+  const lastImage = ops.map(o => o.op).lastIndexOf('image');
+  const firstBar = ops.findIndex((o, i) => i > lastImage && o.op === 'stroke' && o.strokeStyle === COLORS.line);
+  assert.equal(bridge.length, 2);
+  assert.ok(bridge[0] > lastPlayer, `連接面 ${bridge[0]}、最後一個玩家色塊 ${lastPlayer}`);
+  assert.ok(bridge[1] < firstBar, `連接面 ${bridge[1]}、第一條偵測條 ${firstBar}`);
+});
+
+// ---------- 結算的合奏作品 ----------
+
+function duetState() {
+  const state = fusionState();
+  return { tracks: state.tracksByPlayer, players: state.players, config: CONFIG };
+}
+
+test('drawDuetArt：先鋪底色，兩人一起吹對時有合作色', () => {
+  const ctx = fakeCtx();
+  drawDuetArt(ctx, { width: 960, height: 240 }, duetState());
+  assert.deepEqual(ctx.ops[0], { op: 'fillRect', fillStyle: COLORS.paper });
+  assert.ok(ctx.ops.some(o => o.op === 'fill' && coopColorSet.has(o.fillStyle)));
+});
+
+test('drawDuetArt：灰線先畫、色塊在上面', () => {
+  const ctx = fakeCtx();
+  drawDuetArt(ctx, { width: 960, height: 240 }, duetState());
+  const lastGray = ctx.ops.map(o => o.op === 'stroke' && o.strokeStyle === COLORS.noteGray).lastIndexOf(true);
+  const firstFill = ctx.ops.findIndex(o => o.op === 'fill');
+  assert.ok(lastGray >= 0 && firstFill > lastGray, `最後一條灰線 ${lastGray}、第一個色塊 ${firstFill}`);
 });
 
 // ---------- 角落（判定回饋）----------

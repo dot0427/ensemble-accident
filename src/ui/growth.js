@@ -35,8 +35,29 @@ export function hash01(playerIndex, ms, salt) {
 }
 
 /** 時間 → 雜湊用的整數毫秒 */
-function toMs(time) {
+export function toMs(time) {
   return Math.round(time * 1000);
+}
+
+/**
+ * 吹氣值 → 色塊的基本半寬（舞台高的比例；還沒兩端收細、還沒錯落）。
+ * 吹氣從門檻（breathThreshold）到 100 對應 blockWidth[0] 到 blockWidth[1]，超出範圍就夾住；
+ * 沒有紀錄（undefined）當成剛好在門檻，也就是最細。
+ */
+export function breathWidth(breath, config = CONFIG) {
+  const value = breath ?? config.breathThreshold;
+  const u = Math.min(1, Math.max(0, (value - config.breathThreshold) / (100 - config.breathThreshold)));
+  return config.blockWidth[0] + (config.blockWidth[1] - config.blockWidth[0]) * u;
+}
+
+/** 片段裡所有的曲線轉角：每個音的結尾（滑音開始）和下一個音的開頭（滑音結束） */
+export function cornerTimes(segment) {
+  const times = [];
+  segment.notes.forEach((note, i) => {
+    times.push(note.end);
+    if (segment.notes[i + 1]) times.push(segment.notes[i + 1].start);
+  });
+  return times;
 }
 
 /**
@@ -51,12 +72,8 @@ export function skeletonPoints(track, segment, a, b, breathLog, playerIndex, con
   const step = config.blockStep;
 
   // 1. 中間的骨架點：經過的刻度 ＋ 經過的曲線轉角（音和滑音的交界）
-  const bases = [];
+  const bases = cornerTimes(segment);
   for (let k = Math.ceil(a / step); k * step < b; k++) bases.push(k * step);
-  segment.notes.forEach((note, i) => {
-    bases.push(note.end);                                    // 音結束（滑音開始）
-    if (segment.notes[i + 1]) bases.push(segment.notes[i + 1].start); // 滑音結束（下一個音開始）
-  });
   const inner = bases
     .filter(time => time > a + SAME_TIME && time < b - SAME_TIME) // 只要 (a, b) 中間的；太靠近尖端的併進尖端
     .sort((x, y) => x - y)
@@ -66,11 +83,8 @@ export function skeletonPoints(track, segment, a, b, breathLog, playerIndex, con
   const points = [{ base: a, up: 0, down: 0 }]; // 起點尖端：寬度 0
   for (const base of inner) {
     // 吹氣值：前面最近的刻度（刻度本身就是它自己）；沒有紀錄就當成剛好在門檻（最細）
-    const k = Math.floor(base / step + 1e-9);
-    const breath = breathLog.get(k) ?? config.breathThreshold;
-    // 吹氣從門檻到 100 對應 blockWidth[0] 到 blockWidth[1]，超出範圍就夾住
-    const u = Math.min(1, Math.max(0, (breath - config.breathThreshold) / (100 - config.breathThreshold)));
-    const width = config.blockWidth[0] + (config.blockWidth[1] - config.blockWidth[0]) * u;
+    // + 1e-9：浮點誤差，例如 1.2 ÷ 0.3 會算成 3.9999999999999996，要算成刻度 4
+    const width = breathWidth(breathLog.get(Math.floor(base / step + 1e-9)), config);
     // 兩端收細：離尖端不到一個刻度間距的點按比例變細。最前端每越過一個刻度，那點從 0 慢慢打開，不會突然跳寬
     const ease = Math.min(1, (base - a) / step, (b - base) / step);
     // 上下兩個頂點各自乘一個 1 ± blockJitter 的係數，做出低多邊形的錯落感
@@ -106,25 +120,52 @@ export function shadeColor(hex, amount) {
 }
 
 /**
+ * 一格（相鄰兩個骨架點之間）的三角形。
+ * @param left、right 骨架點 { time, pitch, up, down }
+ * @param colors { top, core, bottom }：
+ *   core 是 null（或省略）→ 一層：兩個三角形（上左、上右、下左）和（上右、下右、下左），都用 top
+ *   core 有顏色 → 由上到下三層 top、core、bottom，分界在 +up × fusionCore 和 −down × fusionCore（雙人融合用）
+ *   每一層的第二個三角形暗 blockShade，做出切面感
+ * @returns Array<{ vertices: [V, V, V], color }>，V ＝ { time, pitch, offset }
+ */
+export function cellTriangles(left, right, { top, core = null, bottom = top }, config = CONFIG) {
+  const at = (p, offset) => ({ time: p.time, pitch: p.pitch, offset });
+  // 一層（一個四邊形）切成兩個三角形；upper、lower 是這一層上緣、下緣的 offset 算法
+  const band = (upper, lower, color) => [
+    { vertices: [at(left, upper(left)), at(right, upper(right)), at(left, lower(left))], color },
+    { vertices: [at(right, upper(right)), at(right, lower(right)), at(left, lower(left))], color: shadeColor(color, config.blockShade) },
+  ];
+  const up = p => p.up;
+  const down = p => -p.down;
+  if (!core) return band(up, down, top);
+  const coreUp = p => p.up * config.fusionCore;
+  const coreDown = p => -p.down * config.fusionCore;
+  return [...band(up, coreUp, top), ...band(coreUp, coreDown, core), ...band(coreDown, down, bottom)];
+}
+
+/**
  * 一位玩家所有色塊的三角形。
  * @param lit       每個片段的亮區段 lit[片段索引] = [[開始秒, 結束秒], ...]（Player 記的）
  * @param breathLog Map：刻度索引 k → 吹氣值（Player 記的）
  * @param range     [t0, t1] 畫面上看得到的時間範圍；整段在範圍外的亮區段略過（省計算）。省略 ＝ 全部都算
+ * @param style     雙人融合用，省略 ＝ 一般的色塊（見 src/ui/fusion.js 的 fusionStyle）：
+ *   bulgeAt(time)：骨架點（用它本來的時間）的寬度要乘幾倍
+ *   coreColor({ key, mid })：這一格中間層要換成什麼顏色，null ＝ 不換。key 是算顏色用的時間，mid 是兩個骨架點中間的時間
  * @returns Array<{ vertices: [V, V, V], color }>，V ＝ { time, pitch, offset }：
  *   畫面座標 x ＝ timeToX(time)，y ＝ pitchToY(pitch) − offset × 舞台高（上方頂點 offset > 0，下方 < 0）
  */
-export function growthTriangles(track, lit, breathLog, playerIndex, config = CONFIG, range = null) {
+export function growthTriangles(track, lit, breathLog, playerIndex, config = CONFIG, range = null, style = null) {
   const palette = config.blockColors[playerIndex];
   const triangles = [];
   lit.forEach((intervals, n) => {
     for (const [a, b] of intervals) {
       // 只能整段略過，不可以把區段裁短：裁短會改變尖端和收細的位置，形狀就變了
       if (range && (b <= range[0] || a >= range[1])) continue;
-      const points = skeletonPoints(track, track.segments[n], a, b, breathLog, playerIndex, config);
+      let points = skeletonPoints(track, track.segments[n], a, b, breathLog, playerIndex, config);
       // 只有兩個尖端（中間沒經過刻度或轉角）：寬度都是 0、沒有面積。不畫，否則描邊會留下一條細線
       if (points.length < 3) continue;
-      const upper = p => ({ time: p.time, pitch: p.pitch, offset: p.up });
-      const lower = p => ({ time: p.time, pitch: p.pitch, offset: -p.down });
+      // 雙人融合：碰到的骨架點變胖（看它本來的時間，相鄰的格子才接得起來）
+      if (style) points = points.map(p => ({ ...p, up: p.up * style.bulgeAt(p.base), down: p.down * style.bulgeAt(p.base) }));
       for (let i = 0; i + 1 < points.length; i++) {
         const left = points[i];
         const right = points[i + 1];
@@ -132,9 +173,9 @@ export function growthTriangles(track, lit, breathLog, playerIndex, config = CON
         // a 會跟著畫面更新率差一點點，所以改用右邊骨架點（刻度或轉角，時間是固定的）
         const key = i === 0 ? right.base : left.base;
         const color = palette[Math.floor(hash01(playerIndex, toMs(key), 3) * palette.length)];
-        // 兩個三角形：（上 i、上 i+1、下 i）和（上 i+1、下 i+1、下 i）；第二個暗一點，做出切面感
-        triangles.push({ vertices: [upper(left), upper(right), lower(left)], color });
-        triangles.push({ vertices: [upper(right), lower(right), lower(left)], color: shadeColor(color, config.blockShade) });
+        // 雙人融合時，這一格中間層可能換成合作色（上下層還是自己的顏色）
+        const core = style ? style.coreColor({ key, mid: (left.base + right.base) / 2 }) : null;
+        triangles.push(...cellTriangles(left, right, { top: color, core }, config));
       }
     }
   });

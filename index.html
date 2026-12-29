@@ -32,6 +32,10 @@
   .roast { margin:6px 0 0; }
   .stats { margin:8px 0 0; color:var(--mute); white-space:pre-line; font-weight:600; }  /* 結算的最高 Combo 和判定次數 */
   .hint { color:var(--mute); font-size:14px; margin-top:16px; }
+  /* 結算的合奏作品（見 src/ui/render.js 的 drawDuetArt）：畫布的實際像素由 main.js 依顯示大小設定 */
+  #resultScreen .panel { max-width:1000px; width:100%; }
+  #duetArt { display:block; width:100%; aspect-ratio:5 / 1; border-radius:12px; background:var(--paper); }
+  .legend { color:var(--mute); margin:6px 0 16px; }
 
   /* 攝影機預覽：畫面下方中間，疊在開始／結算畫面上面；pointer-events:none 讓它不擋按鈕 */
   #preview { position:fixed; left:50%; bottom:12px; transform:translateX(-50%); z-index:10; border-radius:8px; pointer-events:none; box-shadow:0 2px 8px rgba(0,0,0,.25); }
@@ -44,6 +48,10 @@
   body.with-preview .sub, body.with-preview .keys { margin-bottom:14px; }
   body.with-preview .mode, body.with-preview .status { margin-bottom:8px; }
   body.with-preview .hint { margin-top:8px; }
+  /* 結算畫面開著時不顯示預覽：結算不用手勢（按鈕要用滑鼠點），而且加了合奏作品後，
+     預覽會蓋住按鈕、1366×768 也塞不下。回到開始畫面或再玩一次時預覽會自動回來 */
+  body:has(#resultScreen:not([hidden])) #preview { display:none; }
+  body:has(#resultScreen:not([hidden])) #resultScreen { padding-bottom:0; }
 
   /* 音高來源選擇、攝影機選單、狀態文字 */
   .mode { margin:0 0 16px; display:flex; gap:20px; justify-content:center; align-items:center; flex-wrap:wrap; }
@@ -141,6 +149,9 @@
   <div class="overlay" id="resultScreen" hidden>
     <div class="panel">
       <h1>結算</h1>
+      <!-- 合奏作品：整首歌兩人的色塊疊在同一條旋律上 -->
+      <canvas id="duetArt"></canvas>
+      <p class="legend">1P 冷色・2P 暖色・兩人一起吹對＝中間合作色</p>
       <div class="keys">
         <div class="card p1">
           <h2>1P 命中率</h2>

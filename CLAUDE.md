@@ -12,16 +12,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 目前進度與執行方式
 
-- **遊戲本體**：完成「第 1 步：鍵盤版核心」（判定、命中率、結算）、「手勢控制音高」（MediaPipe）、「麥克風吹氣」（兩支 USB 麥克風；手勢或麥克風失敗都會自動退回鍵盤）、「畫面骨架」（16:9 舞台、左右兩個靜態人物、灰色連續曲線題目、沿著曲線判定）、「聲音」（直笛、薩克斯風現場合成、破音、limiter、伴奏同步）、「判定回饋」（每個音 PERFECT／GOOD／BAD／MISS、Combo、上方兩角的表情、結算統計）和「色塊生長」（吹對的地方沿著曲線長出硬邊低多邊形色塊，粗細跟吹氣強度，1P 冷色、2P 暖色，到中央消失）。設計見 `docs/superpowers/specs/2026-12-10-core-gameplay-design.md`、`docs/superpowers/specs/2026-12-18-gesture-pitch-design.md`、`docs/superpowers/specs/2026-12-23-mic-breath-design.md`、`docs/superpowers/specs/2026-12-27-visual-skeleton-design.md`、`docs/superpowers/specs/2026-12-27-sound-design.md`、`docs/superpowers/specs/2026-12-28-feedback-design.md`、`docs/superpowers/specs/2026-12-29-growth-design.md`
+- **遊戲本體**：完成「第 1 步：鍵盤版核心」（判定、命中率、結算）、「手勢控制音高」（MediaPipe）、「麥克風吹氣」（兩支 USB 麥克風；手勢或麥克風失敗都會自動退回鍵盤）、「畫面骨架」（16:9 舞台、左右兩個靜態人物、灰色連續曲線題目、沿著曲線判定）、「聲音」（直笛、薩克斯風現場合成、破音、limiter、伴奏同步）、「判定回饋」（每個音 PERFECT／GOOD／BAD／MISS、Combo、上方兩角的表情、結算統計）、「色塊生長」（吹對的地方沿著曲線長出硬邊低多邊形色塊，粗細跟吹氣強度，1P 冷色、2P 暖色，到中央消失）和「雙人融合」（兩人同一刻都吹對的色塊走到中央時變胖、中間換成合作色，中線上長出連接面；結算畫面上方畫整首歌的合奏作品）。設計見 `docs/superpowers/specs/2026-12-10-core-gameplay-design.md`、`docs/superpowers/specs/2026-12-18-gesture-pitch-design.md`、`docs/superpowers/specs/2026-12-23-mic-breath-design.md`、`docs/superpowers/specs/2026-12-27-visual-skeleton-design.md`、`docs/superpowers/specs/2026-12-27-sound-design.md`、`docs/superpowers/specs/2026-12-28-feedback-design.md`、`docs/superpowers/specs/2026-12-29-growth-design.md`、`docs/superpowers/specs/2026-12-29-fusion-design.md`
   - **畫面方向**：畫面照美術的《BEND THE NOTE 開發規格書》，音高控制（手勢）和聲音照本文件。規格書裡的搖桿、D／← 按鍵、「不要 Web Audio」都不採用；規格書提到的「現有專案／Demo」不存在；遊戲名稱還沒定案，先不改名
   - 入口 `index.html`：在專案根目錄執行 `python3 -m http.server 8000`，開 `http://localhost:8000/`
-  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面、`audio/` 共用的 AudioContext、樂器合成、伴奏），可調數值都在 `src/game/config.js`（題目曲線的休止門檻是 `chartRestGap`；版面是 `barX`、`leadIn`（＝伴奏的一小節）、`trackLineWidth`、`character…`、`characters`；手勢是 `gesture…` 開頭的值；麥克風的門檻差距、吹氣換算等是 `mic…` 開頭的值；聲音是 `sound…`、`accompaniment…`、`keyboardBreath`；判定分級是 `grade…`，角落動畫和版面是 `feedback…`、`corner…`，表情是 `face…`；色塊是 `block…`）。兩種樂器的音色在 `src/audio/instruments.js`
+  - 程式在 `src/`（`game/` 判定與流程、`input/` 輸入來源、`ui/` 畫面、`audio/` 共用的 AudioContext、樂器合成、伴奏），可調數值都在 `src/game/config.js`（題目曲線的休止門檻是 `chartRestGap`；版面是 `barX`、`leadIn`（＝伴奏的一小節）、`trackLineWidth`、`character…`、`characters`；手勢是 `gesture…` 開頭的值；麥克風的門檻差距、吹氣換算等是 `mic…` 開頭的值；聲音是 `sound…`、`accompaniment…`、`keyboardBreath`；判定分級是 `grade…`，角落動畫和版面是 `feedback…`、`corner…`，表情是 `face…`；色塊是 `block…`；融合是 `fusion…`，結算的合奏作品是 `art…`）。兩種樂器的音色在 `src/audio/instruments.js`
   - 開始畫面可以選音高用手勢或鍵盤；手勢模式下畫面下方有攝影機預覽，顯示分界線、作用範圍和偵測速度（GPU／CPU、每秒幾次、偵測 ms、延遲 ms）
   - 開始畫面也可以選吹氣用麥克風或鍵盤。「設定麥克風」打開設定畫面（量底噪 → 對著 1P 吹 → 對著 2P 吹 → 試吹），現場開場做一次，設定存在瀏覽器的 localStorage（`ensemble.mics`），重新整理後直接沿用
   - **現場檢查喇叭漏音**：麥克風設定的試吹步驟按「播放測試聲」（伴奏的和弦＋兩個樂器的最低音，後半段破音，播 4 秒），用遊戲時的喇叭音量。播放時音量條不可以碰到門檻線，碰到就把喇叭轉小聲、拿遠或轉向，或讓麥克風更靠近嘴巴，再測一次
   - 麥克風設定跟網址綁在一起：`localhost` 和 GitHub Pages 要各設定一次，現場用哪個網址開就在那個網址設定
   - 自動測試：專案根目錄執行 `node --test tests/`（Node.js 內建，不用安裝套件）。**要加 `tests/`**，不加的話 Node 會把 `tools/offline_test/offline_test.js` 也當成測試檔
-  - 後續步驟：雙人融合（使用者 2026-12-27 定的順序；色塊走到中央之後怎麼處理也在這一步決定）；軟糖人物（網格變形）先不做
+  - 後續步驟：照美術規格書，剩下軟糖人物（網格變形）和間奏律動，使用者 2026-12-27 決定先不做；之後的方向再跟使用者確認
 - 另外有兩個獨立原型：
   - `tools/mic_test.html`：雙麥克風＋低頻吹氣偵測
   - `tools/offline_test/`：離線開啟測試頁（service worker 快取＋MediaPipe＋權限檢查），線上版 <https://dot0427.github.io/ensemble-accident/tools/offline_test/>
