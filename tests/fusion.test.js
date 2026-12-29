@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
 import { buildTrack } from '../src/game/track.js';
 import { shadeColor } from '../src/ui/growth.js';
-import { touchingAt, bulgeFactor, coopColor, fusionStyle, bridgeTriangles } from '../src/ui/fusion.js';
+import { touchingAt, bulgeFactor, coopColor, fusionStyle, bridgeTriangles, duetTriangles } from '../src/ui/fusion.js';
+import { breathWidth } from '../src/ui/growth.js';
 
 const flat = buildTrack([{ start: 0, end: 10, pitch: 0.5 }], CONFIG);
 const tracks = [flat, flat];
@@ -96,4 +97,68 @@ test('一人快停止時連接面跟著收細', () => {
   assert.ok(rightTop <= 0.06 * 1.4 * (0.05 / 0.3) + 1e-12, `右邊上緣 ${rightTop}`);
   const leftTop = Math.max(...tris.flatMap(t => t.vertices).filter(v => v.dx < 0).map(v => v.offset));
   assert.ok(leftTop > rightTop * 3); // 1P 還在吹，左邊沒有收細
+});
+
+// ---------- 結算的合奏作品 ----------
+
+const C = { ...CONFIG, blockJitter: 0, blockShift: 0 }; // 去掉錯落，方便算精確值
+const withShade = colors => new Set(colors.flatMap(c => [c, shadeColor(c, CONFIG.blockShade)]));
+const p1Set = withShade(CONFIG.blockColors[0]);
+const p2Set = withShade(CONFIG.blockColors[1]);
+/** 作品裡 base（這裡沒有錯開，就是頂點的 time）等於 time 的上緣、下緣 offset */
+const edgeAt = (tris, time) => {
+  const vs = tris.flatMap(t => t.vertices).filter(v => near(v.time, time, 1e-6));
+  return { up: Math.max(...vs.map(v => v.offset)), down: Math.min(...vs.map(v => v.offset)) };
+};
+
+test('作品：只有一人吹對就只有那人的顏色', () => {
+  const tris = duetTriangles(tracks, [[[[0, 6]]], [[]]], [logOf(80), logOf(80)], C);
+  assert.ok(tris.length > 0);
+  for (const tri of tris) assert.ok(p1Set.has(tri.color), tri.color);
+});
+
+test('作品：兩人都沒吹 → 沒有三角形', () => {
+  assert.deepEqual(duetTriangles(tracks, [[[]], [[]]], [new Map(), new Map()], C), []);
+});
+
+test('作品：兩人一起吹對是三層，上層 1P、中間合作、下層 2P', () => {
+  const tris = duetTriangles(tracks, [[[[0, 6]]], [[[0, 6]]]], [logOf(80), logOf(80)], C);
+  assert.equal(tris.length % 6, 0);
+  for (let i = 0; i < tris.length; i += 6) {
+    assert.ok(p1Set.has(tris[i].color), `上層 ${tris[i].color}`);
+    assert.ok(coopSet.has(tris[i + 2].color), `中間 ${tris[i + 2].color}`);
+    assert.ok(p2Set.has(tris[i + 4].color), `下層 ${tris[i + 4].color}`);
+  }
+});
+
+test('作品：上半寬跟 1P 的吹氣、下半寬跟 2P 的吹氣', () => {
+  const tris = duetTriangles(tracks, [[[[0, 6]]], [[[0, 6]]]], [logOf(100), logOf(55)], C);
+  const { up, down } = edgeAt(tris, 2.7);
+  assert.ok(near(up, 0.06 * 1.4), `上緣 ${up}`);
+  assert.ok(near(down, -(0.022 + 0.0038) * 1.4), `下緣 ${down}`);
+});
+
+test('作品：一人亮到兩人亮的交界沒有斷差', () => {
+  const tris = duetTriangles(tracks, [[[[0, 6]]], [[[2.7, 6]]]], [logOf(80), logOf(80)], C);
+  assert.ok(near(edgeAt(tris, 1.8).up, breathWidth(80)));
+  assert.ok(near(edgeAt(tris, 3.6).up, breathWidth(80) * 1.4));
+  // 每個時間點只有一組上下緣（沒有同一個 x 上兩種寬度的垂直斷差）
+  for (const time of [1.8, 2.7, 3.6]) {
+    const ups = new Set(tris.flatMap(t => t.vertices).filter(v => near(v.time, time, 1e-6) && v.offset > 0.03).map(v => v.offset.toFixed(9)));
+    assert.equal(ups.size, 1, `${time}：${[...ups]}`);
+  }
+});
+
+test('作品：格子間距是 artStep', () => {
+  const tris = duetTriangles(tracks, [[[[0, 6]]], [[[0, 6]]]], [logOf(80), logOf(80)], C);
+  for (const v of tris.flatMap(t => t.vertices)) {
+    const k = v.time / CONFIG.artStep;
+    assert.ok(Math.abs(k - Math.round(k)) < 1e-6 || near(v.time, 6, 1e-6), `${v.time}`);
+  }
+});
+
+test('作品：同樣的紀錄算兩次一樣', () => {
+  const lits = [[[[0, 6]]], [[[2, 8]]]];
+  const logs = [logOf(70), logOf(90)];
+  assert.deepEqual(duetTriangles(tracks, lits, logs), duetTriangles(tracks, lits, logs));
 });

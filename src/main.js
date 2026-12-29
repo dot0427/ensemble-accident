@@ -15,6 +15,7 @@ import { Preview } from './ui/preview.js';
 import { MicSetupScreen } from './ui/micSetupScreen.js';
 import { pickRoast } from './ui/roast.js';
 import { fitStage } from './ui/layout.js';
+import { drawDuetArt } from './ui/render.js';
 import { AudioEngine } from './audio/engine.js';
 
 const $ = id => document.getElementById(id);
@@ -324,7 +325,24 @@ function showResults(results) {
     $(`stats${i + 1}`).textContent = `最高 Combo ${maxCombo}\n`
       + `PERFECT ${counts.perfect} · GOOD ${counts.good}\nBAD ${counts.bad} · MISS ${counts.miss}`;  // 分兩行，卡片窄時才不會斷在奇怪的地方
   });
-  $('resultScreen').hidden = false;
+  $('resultScreen').hidden = false; // 先顯示，畫布才量得到大小
+  drawResultArt();
+}
+
+/**
+ * 結算的合奏作品：照畫布顯示出來的大小（CSS 像素）× devicePixelRatio 設定實際像素，高解析度螢幕才不會糊。
+ * 只在結算時畫一次；結算畫面開著時改視窗大小不會重畫（畫布會被瀏覽器拉伸，有點糊但不會變形）
+ */
+function drawResultArt() {
+  const art = $('duetArt');
+  const width = art.clientWidth;
+  const height = art.clientHeight;
+  const dpr = window.devicePixelRatio || 1;
+  art.width = Math.round(width * dpr);
+  art.height = Math.round(height * dpr);
+  const ctx = art.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // 之後一律用 CSS 像素畫
+  drawDuetArt(ctx, { width, height }, { tracks: game.tracksByPlayer, players, config: CONFIG });
 }
 
 // 預設：音高用手勢（失敗會自動退回鍵盤）；吹氣有存過麥克風設定就用麥克風，沒有就用鍵盤（不自動跳出設定畫面）

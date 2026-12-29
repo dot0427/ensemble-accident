@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
-import { timeToX, pitchToY, drawFrame, visibleTimeRange, COLORS } from '../src/ui/render.js';
+import { timeToX, pitchToY, drawFrame, visibleTimeRange, COLORS, drawDuetArt } from '../src/ui/render.js';
 import { buildTrack, sampleTrack } from '../src/game/track.js';
 import { Player } from '../src/game/player.js';
 import { shadeColor } from '../src/ui/growth.js';
@@ -47,6 +47,7 @@ function fakeCtx() {
       : key === 'stroke' ? () => ops.push({ op: 'stroke', strokeStyle: obj.strokeStyle, lineWidth: obj.lineWidth, lineCap: obj.lineCap })
       : key === 'scale' ? (x, y) => ops.push({ op: 'scale', x, y })
       : key === 'fill' ? () => ops.push({ op: 'fill', fillStyle: obj.fillStyle })
+      : key === 'fillRect' ? () => ops.push({ op: 'fillRect', fillStyle: obj.fillStyle })
       : key === 'ops' ? ops
       : key in obj ? obj[key] : () => {},
     set: (obj, key, v) => { obj[key] = v; return true; },
@@ -236,6 +237,28 @@ test('連接面在兩人的色塊之後、偵測條之前', () => {
   assert.equal(bridge.length, 2);
   assert.ok(bridge[0] > lastPlayer, `連接面 ${bridge[0]}、最後一個玩家色塊 ${lastPlayer}`);
   assert.ok(bridge[1] < firstBar, `連接面 ${bridge[1]}、第一條偵測條 ${firstBar}`);
+});
+
+// ---------- 結算的合奏作品 ----------
+
+function duetState() {
+  const state = fusionState();
+  return { tracks: state.tracksByPlayer, players: state.players, config: CONFIG };
+}
+
+test('drawDuetArt：先鋪底色，兩人一起吹對時有合作色', () => {
+  const ctx = fakeCtx();
+  drawDuetArt(ctx, { width: 960, height: 240 }, duetState());
+  assert.deepEqual(ctx.ops[0], { op: 'fillRect', fillStyle: COLORS.paper });
+  assert.ok(ctx.ops.some(o => o.op === 'fill' && coopColorSet.has(o.fillStyle)));
+});
+
+test('drawDuetArt：灰線先畫、色塊在上面', () => {
+  const ctx = fakeCtx();
+  drawDuetArt(ctx, { width: 960, height: 240 }, duetState());
+  const lastGray = ctx.ops.map(o => o.op === 'stroke' && o.strokeStyle === COLORS.noteGray).lastIndexOf(true);
+  const firstFill = ctx.ops.findIndex(o => o.op === 'fill');
+  assert.ok(lastGray >= 0 && firstFill > lastGray, `最後一條灰線 ${lastGray}、第一個色塊 ${firstFill}`);
 });
 
 // ---------- 角落（判定回饋）----------

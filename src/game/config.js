@@ -111,6 +111,10 @@ export const CONFIG = {
   // 合作色：奶油黃（規格書色票）、柔和綠、淡粉（比 1P 的薄荷、2P 的粉淡一點才分得出來）。只用在色塊中間層，不碰到底色
   fusionColors: ['#F1E4BD', '#A9CFA0', '#F2BFCB'],
 
+  // 結算畫面的合奏作品：整首歌兩人的色塊疊在同一條旋律上（見 src/ui/fusion.js 的 duetTriangles）
+  artStep: 0.9,               // 作品的格子間距（秒）：整首歌擠進結算畫面寬度，照遊戲的 0.3 秒會變成細碎的條紋
+  artWidthScale: 1,           // 作品的色塊粗細倍率
+
   // ---------- 聲音：設計見 docs/superpowers/specs/2026-12-27-sound-design.md（樂器音色在 src/audio/instruments.js） ----------
   soundWrongGrace: 0.2,       // 休止中連續吹超過幾秒才破音（句尾多吹一點點不會破音）
   soundGlide: 0.02,           // 音高、音量、破音量平滑跟上的時間常數（秒）：越小越跟手，太小可能有雜音

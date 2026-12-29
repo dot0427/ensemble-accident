@@ -8,11 +8,11 @@
 // 座標單位是 CSS 像素；高解析度螢幕的縮放由 main.js 處理。
 
 import { isBlowing } from '../game/judge.js';
-import { sampleTrack } from '../game/track.js';
+import { sampleTrack, trackDuration } from '../game/track.js';
 import { placeCharacter } from './layout.js';
 import { drawCorner } from './feedback.js';
 import { growthTriangles } from './growth.js';
-import { fusionStyle, bridgeTriangles } from './fusion.js';
+import { fusionStyle, bridgeTriangles, duetTriangles } from './fusion.js';
 
 // 畫曲線時每隔幾秒取樣一個點（1/60 秒：捲動一幀大約走這麼多，線看起來是平滑的）
 const SAMPLE_STEP = 1 / 60;
@@ -118,6 +118,39 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
   players.forEach((player, i) => drawCorner(ctx, {
     player, playerIndex: i, track: tracksByPlayer[i], face: faces[i], character: characters[i], t, view: { width, height }, config,
   }));
+}
+
+/**
+ * 結算畫面的合奏作品：整首歌攤平在一張橫長的畫布上，兩人的色塊疊在同一條旋律上（算法見 fusion.js 的 duetTriangles）。
+ * 先鋪底色（再玩一次時會整張蓋掉上一局的），畫灰線，再畫色塊。
+ * x ＝ 左右各留寬 × 3% 的邊界，中間照歌曲時間平均分配；y 和遊戲中一樣用 pitchToY（音高 0–1 佔高度的 60%）。
+ * @param view { width, height }：CSS 像素
+ * @param tracks  [1P 的曲線, 2P 的曲線]；players：兩位玩家（要用 lit、breathLog）
+ */
+export function drawDuetArt(ctx, { width, height }, { tracks, players, config }) {
+  ctx.fillStyle = COLORS.paper;
+  ctx.fillRect(0, 0, width, height);
+  const margin = width * 0.03;
+  const duration = trackDuration(tracks[0]);
+  const toX = time => margin + (time / duration) * (width - 2 * margin);
+
+  // 灰線：每個片段一條，平頭（和遊戲中 drawTrack 的畫法一樣，只是 x 換成作品的）
+  ctx.lineWidth = config.trackLineWidth * height;
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = COLORS.noteGray;
+  for (const seg of tracks[0].segments) {
+    const last = seg.end - 1e-6; // 片段的範圍不含 end，取樣最晚到 end 前一點點
+    const point = time => [toX(time), pitchToY(sampleTrack(tracks[0], Math.min(time, last)), height)];
+    ctx.beginPath();
+    ctx.moveTo(...point(seg.start));
+    for (let time = seg.start + SAMPLE_STEP; time < seg.end; time += SAMPLE_STEP) ctx.lineTo(...point(time));
+    ctx.lineTo(...point(seg.end));
+    ctx.stroke();
+  }
+
+  const triangles = duetTriangles(tracks, players.map(p => p.lit), players.map(p => p.breathLog ?? new Map()), config);
+  fillTriangles(ctx, triangles, v => [toX(v.time), pitchToY(v.pitch, height) - v.offset * height]);
 }
 
 /**
