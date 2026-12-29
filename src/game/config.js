@@ -102,7 +102,14 @@ export const CONFIG = {
   blockColors: [['#599B9D', '#69B7A0'], ['#BD6066', '#E9A06D', '#EDCE70', '#E99CA9']],
 
   // ---------- 雙人融合：設計見 docs/superpowers/specs/2026-12-29-fusion-design.md ----------
+  // 兩人同一刻都吹對、色塊碰到的地方，走到中央附近時融合（變胖、中間換合作色、中線上長出連接面）
+  fusionZone: 0.6,            // 離中央幾秒以內的格子會融合（約 2 格，1080p 約 76 px）
+  fusionBulge: 1.4,           // 融合時最胖變幾倍（到中央時）
   fusionCore: 0.3,            // 融合的格子分三層，分界在上下半寬的幾成處（中間的合作色層佔上下各 30%）
+  fusionBridge: 0.012,        // 中線上的連接面往兩側各多寬（舞台寬的比例）
+  fusionReach: 0.044,         // 兩人曲線高度差多少以內算碰得到（舞台高的比例；兩人最細的半寬相加）
+  // 合作色：奶油黃（規格書色票）、柔和綠、淡粉（比 1P 的薄荷、2P 的粉淡一點才分得出來）。只用在色塊中間層，不碰到底色
+  fusionColors: ['#F1E4BD', '#A9CFA0', '#F2BFCB'],
 
   // ---------- 聲音：設計見 docs/superpowers/specs/2026-12-27-sound-design.md（樂器音色在 src/audio/instruments.js） ----------
   soundWrongGrace: 0.2,       // 休止中連續吹超過幾秒才破音（句尾多吹一點點不會破音）
