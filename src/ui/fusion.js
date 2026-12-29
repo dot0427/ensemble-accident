@@ -46,14 +46,16 @@ export function touchingAt(time, tracks, lits, config = CONFIG) {
 
 /**
  * 融合區的變胖倍率：離中央 fusionZone 秒以外是 1，越靠近中央越胖，到中央是 fusionBulge。
+ * 已經過了中央的部分（time < centerTime）維持 fusionBulge：那部分雖然被裁掉看不到，
+ * 但它是中線上那一格的左端，如果縮回 1，中線上的色塊每過一個骨架點就會突然變瘦一次（閃爍）。
  * 中間用 smoothstep（3s² − 2s³）平滑變化。centerTime 越大（時間往前走），同一個時間點只會越來越胖。
  * 這是色塊「長好就不再變」唯一的例外：只在融合區裡、只在碰到的地方（呼叫的人負責判斷碰到）。
  * @param time       色塊上某一點的歌曲時間
  * @param centerTime 現在正好走到中央的歌曲時間（render.js 的 visibleTimeRange(t)[0]）
  */
 export function bulgeFactor(time, centerTime, config = CONFIG) {
-  const u = (time - centerTime) / config.fusionZone; // 0 ＝ 在中央，1 ＝ 融合區外緣
-  if (u < 0 || u > 1) return 1;
+  const u = Math.max(0, (time - centerTime) / config.fusionZone); // 0 ＝ 在中央（或已經過了），1 ＝ 融合區外緣
+  if (u > 1) return 1;
   const s = 1 - u;
   return 1 + (config.fusionBulge - 1) * (3 * s * s - 2 * s * s * s);
 }
@@ -72,7 +74,8 @@ export function coopColor(keyTime, config = CONFIG) {
  * 兩位玩家用同一個 style（合作色只和時間有關）。
  */
 export function fusionStyle(tracks, lits, centerTime, config = CONFIG) {
-  const inZone = time => time >= centerTime && time <= centerTime + config.fusionZone;
+  // 融合區：中央前面 fusionZone 秒以內；已經過了中央的也算（理由同 bulgeFactor：中線上那一格不能忽然沒了合作色）
+  const inZone = time => time <= centerTime + config.fusionZone;
   return {
     bulgeAt: time => (touchingAt(time, tracks, lits, config) ? bulgeFactor(time, centerTime, config) : 1),
     coreColor: ({ key, mid }) => (inZone(mid) && touchingAt(mid, tracks, lits, config) ? coopColor(key, config) : null),

@@ -48,6 +48,10 @@
   body.with-preview .sub, body.with-preview .keys { margin-bottom:14px; }
   body.with-preview .mode, body.with-preview .status { margin-bottom:8px; }
   body.with-preview .hint { margin-top:8px; }
+  /* 結算畫面開著時不顯示預覽：結算不用手勢（按鈕要用滑鼠點），而且加了合奏作品後，
+     預覽會蓋住按鈕、1366×768 也塞不下。回到開始畫面或再玩一次時預覽會自動回來 */
+  body:has(#resultScreen:not([hidden])) #preview { display:none; }
+  body:has(#resultScreen:not([hidden])) #resultScreen { padding-bottom:0; }
 
   /* 音高來源選擇、攝影機選單、狀態文字 */
   .mode { margin:0 0 16px; display:flex; gap:20px; justify-content:center; align-items:center; flex-wrap:wrap; }

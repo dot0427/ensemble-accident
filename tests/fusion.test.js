@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
 import { buildTrack } from '../src/game/track.js';
-import { shadeColor } from '../src/ui/growth.js';
+import { shadeColor, growthTriangles } from '../src/ui/growth.js';
 import { touchingAt, bulgeFactor, coopColor, fusionStyle, bridgeTriangles, duetTriangles } from '../src/ui/fusion.js';
 import { breathWidth } from '../src/ui/growth.js';
 
@@ -38,9 +38,9 @@ test('bulgeFactor：到中央最胖、融合區外是 1、走近中央只會變�
   assert.ok(near(bulgeFactor(10, 10), 1.4));
   assert.ok(near(bulgeFactor(10.6, 10), 1));
   assert.ok(near(bulgeFactor(10.3, 10), 1.2));
-  assert.equal(bulgeFactor(9.9, 10), 1);
+  assert.ok(near(bulgeFactor(9.9, 10), 1.4)); // 已經過了中央（被裁掉的那一側）維持最胖，不會縮回去
   let prev = 0;
-  for (let c = 10.3; c <= 11 + 1e-9; c += 0.01) {
+  for (let c = 10.3; c <= 11.5 + 1e-9; c += 0.01) { // 一路看到超過中央之後
     const v = bulgeFactor(11, c);
     assert.ok(v >= prev - 1e-12, `centerTime ${c}：${v} < ${prev}`);
     prev = v;
@@ -64,6 +64,33 @@ test('兩人同一個時間點的合作色一樣', () => {
   // 用到不只一種合作色
   const used = new Set(Array.from({ length: 50 }, (_, i) => coopColor(i * 0.3)));
   assert.ok(used.size >= 2);
+});
+
+test('融合的色塊在中線上的高度一路往前走都不會突然縮回去（不閃爍）', () => {
+  const C0 = { ...CONFIG, blockJitter: 0, blockShift: 0 };
+  const lits = [[[[0, 6]]], [[[0, 6]]]];
+  const log = logOf(80);
+  /** centerTime 那一刻色塊上緣（在中線上）的高度：上緣頂點依時間內插 */
+  const topAtCenter = c => {
+    const tris = growthTriangles(flat, lits[0], log, 0, C0, null, fusionStyle(tracks, lits, c, C0));
+    const tops = new Map();
+    for (const v of tris.flatMap(t => t.vertices)) tops.set(v.time, Math.max(tops.get(v.time) ?? 0, v.offset));
+    const pts = [...tops].sort((a, b) => a[0] - b[0]);
+    const j = pts.findIndex(([time]) => time >= c);
+    const [[t0, y0], [t1, y1]] = [pts[j - 1], pts[j]];
+    return y0 + (y1 - y0) * (c - t0) / (t1 - t0);
+  };
+  let prev = topAtCenter(1.9);
+  for (let c = 1.9 + 1 / 60; c < 3; c += 1 / 60) {
+    const now = topAtCenter(c);
+    assert.ok(now >= prev * 0.97, `centerTime ${c.toFixed(3)}：${prev.toFixed(4)} → ${now.toFixed(4)}`);
+    prev = now;
+  }
+});
+
+test('融合區：剛過中央的格子還是有合作色', () => {
+  const style = fusionStyle(tracks, [[[[0, 5]]], [[[0, 5]]]], 2);
+  assert.ok(CONFIG.fusionColors.includes(style.coreColor({ key: 1.8, mid: 1.95 })));
 });
 
 // ---------- 中線的連接面 ----------
