@@ -121,6 +121,8 @@ export function growthTriangles(track, lit, breathLog, playerIndex, config = CON
       // 只能整段略過，不可以把區段裁短：裁短會改變尖端和收細的位置，形狀就變了
       if (range && (b <= range[0] || a >= range[1])) continue;
       const points = skeletonPoints(track, track.segments[n], a, b, breathLog, playerIndex, config);
+      // 只有兩個尖端（中間沒經過刻度或轉角）：寬度都是 0、沒有面積。不畫，否則描邊會留下一條細線
+      if (points.length < 3) continue;
       const upper = p => ({ time: p.time, pitch: p.pitch, offset: p.up });
       const lower = p => ({ time: p.time, pitch: p.pitch, offset: -p.down });
       for (let i = 0; i + 1 < points.length; i++) {

@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
 import { timeToX, pitchToY, drawFrame, visibleTimeRange, COLORS } from '../src/ui/render.js';
-import { buildTrack } from '../src/game/track.js';
+import { buildTrack, sampleTrack } from '../src/game/track.js';
+import { Player } from '../src/game/player.js';
+import { shadeColor } from '../src/ui/growth.js';
 import { TWINKLE, buildTimedNotes } from '../src/game/chart.js';
 
 test('timeToX：1P 從左邊緣進來，抵達偵測條（22%）的時刻就是音符時間', () => {
@@ -35,7 +37,7 @@ function fakeCtx() {
   const texts = [];
   const fonts = []; // 和 texts 一一對應：寫那段字時的 ctx.font
   const images = [];
-  const ops = []; // 依序記錄畫了什麼：{ op: 'image' } 或 { op: 'stroke', 當下的線條設定 }
+  const ops = []; // 依序記錄畫了什麼：{ op: 'image' }、{ op: 'stroke', 當下的線條設定 } 或 { op: 'fill', fillStyle }
   return new Proxy({}, {
     get: (obj, key) => key === 'texts' ? texts
       : key === 'fonts' ? fonts
@@ -44,6 +46,7 @@ function fakeCtx() {
       : key === 'drawImage' ? (img) => { images.push(img); ops.push({ op: 'image' }); }
       : key === 'stroke' ? () => ops.push({ op: 'stroke', strokeStyle: obj.strokeStyle, lineWidth: obj.lineWidth, lineCap: obj.lineCap })
       : key === 'scale' ? (x, y) => ops.push({ op: 'scale', x, y })
+      : key === 'fill' ? () => ops.push({ op: 'fill', fillStyle: obj.fillStyle })
       : key === 'ops' ? ops
       : key in obj ? obj[key] : () => {},
     set: (obj, key, v) => { obj[key] = v; return true; },
@@ -61,7 +64,7 @@ test('active 為 false 的玩家，畫面出現「找不到手」；active 為 t
 /** drawFrame 需要的最少狀態：兩條曲線、兩位不動的玩家 */
 function frameState(characters) {
   const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
-  const player = { last: { breath: 0, pitch: 0.5, active: true }, lit: track.segments.map(() => []), hitRate: () => 0, lastGrade: null, combo: 0 };
+  const player = { last: { breath: 0, pitch: 0.5, active: true }, lit: track.segments.map(() => []), breathLog: new Map(), hitRate: () => 0, lastGrade: null, combo: 0 };
   return { tracksByPlayer: [track, track], players: [player, player], t: 0, config: CONFIG, characters };
 }
 const loadedImage = { complete: true, naturalWidth: 328, naturalHeight: 774 };
@@ -132,13 +135,74 @@ test('題目曲線畫在人物後面', () => {
   assert.ok(lastTrack >= 0 && firstImage > lastTrack, `最後一筆曲線 ${lastTrack}、第一張人物 ${firstImage}`);
 });
 
+// ---------- 色塊（色塊生長）----------
+
+/** 所有色塊用到的顏色（含每格第二個三角形的暗色） */
+const blockColorSet = new Set(CONFIG.blockColors.flat().flatMap(c => [c, shadeColor(c, CONFIG.blockShade)]));
+const isBlockFill = o => o.op === 'fill' && blockColorSet.has(o.fillStyle);
+
+/** 兩位玩家第一個片段的 0–1 秒都亮了、人物圖載入好，t = 1 */
+function litState() {
+  const state = frameState([
+    { image: loadedImage, outlet: { x: 232, y: 155 }, mirror: false },
+    { image: loadedImage, outlet: { x: 232, y: 155 }, mirror: true },
+  ]);
+  state.players = state.players.map(p => ({ ...p, lit: p.lit.map((_, n) => (n === 0 ? [[0, 1]] : [])) }));
+  state.t = 1;
+  return state;
+}
+
+test('亮的地方畫成色塊，不再畫玩家顏色的粗線', () => {
+  const ctx = fakeCtx();
+  const view = { width: 1600, height: 900 };
+  drawFrame(ctx, view, litState());
+  const thickness = CONFIG.trackLineWidth * view.height;
+  const thickPlayerLines = ctx.ops.filter(o => o.op === 'stroke' && o.lineWidth === thickness && COLORS.player.includes(o.strokeStyle));
+  assert.equal(thickPlayerLines.length, 0);
+  const fills = ctx.ops.filter(isBlockFill).map(o => o.fillStyle);
+  assert.ok(fills.some(c => CONFIG.blockColors[0].includes(c)), '1P 的冷色');
+  assert.ok(fills.some(c => CONFIG.blockColors[1].includes(c)), '2P 的暖色');
+});
+
+test('色塊畫在人物之後、偵測條之前', () => {
+  const ctx = fakeCtx();
+  drawFrame(ctx, { width: 1600, height: 900 }, litState());
+  const ops = ctx.ops;
+  const lastImage = ops.map(o => o.op).lastIndexOf('image');
+  const firstBlock = ops.findIndex(isBlockFill);
+  const lastBlock = ops.map(isBlockFill).lastIndexOf(true);
+  const firstBar = ops.findIndex((o, i) => i > lastImage && o.op === 'stroke' && o.strokeStyle === COLORS.line);
+  assert.ok(firstBlock > lastImage, `第一個色塊 ${firstBlock}、最後一張人物 ${lastImage}`);
+  assert.ok(firstBar > lastBlock, `最後一個色塊 ${lastBlock}、第一條偵測條 ${firstBar}`);
+});
+
+test('再玩一次：reset 後畫面沒有上一局的色塊', () => {
+  const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
+  // 一直吹、音高跟著曲線
+  const input = { now: 0, read() { return { breath: 80, pitch: sampleTrack(track, this.now) ?? 0.5, active: true }; } };
+  const players = [new Player(0, input), new Player(1, input)];
+  players.forEach(p => p.reset(track, CONFIG));
+  for (let n = 0; n < 180; n++) {
+    input.now = (n + 1) / 60;
+    players.forEach(p => p.update(track, n / 60, (n + 1) / 60, CONFIG));
+  }
+  const state = { tracksByPlayer: [track, track], players, t: 3, config: CONFIG };
+  const before = fakeCtx();
+  drawFrame(before, { width: 1600, height: 900 }, state);
+  assert.ok(before.ops.some(isBlockFill));
+  players.forEach(p => p.reset(track, CONFIG));
+  const after = fakeCtx();
+  drawFrame(after, { width: 1600, height: 900 }, state);
+  assert.equal(after.ops.filter(isBlockFill).length, 0);
+});
+
 // ---------- 角落（判定回饋）----------
 
 const faceCells = CONFIG.characters.map(c => c.faces.cells);
 /** 角落測試用的狀態：1P、2P 各自的最近一次判定和 Combo；人物圖沒載入，表情圖用 faceImage 決定 */
 function cornerState({ lastGrade = null, combo = 0, faceImage = { complete: false } } = {}) {
   const track = buildTrack(buildTimedNotes(TWINKLE.parts[0], TWINKLE.bpm), CONFIG);
-  const player = { last: { breath: 0, pitch: 0.5, active: true }, lit: track.segments.map(() => []), hitRate: () => 0, lastGrade, combo };
+  const player = { last: { breath: 0, pitch: 0.5, active: true }, lit: track.segments.map(() => []), breathLog: new Map(), hitRate: () => 0, lastGrade, combo };
   const characters = [0, 1].map(i => ({ image: { complete: false }, outlet: { x: 0, y: 0 }, mirror: i === 1, faceImage, faces: faceCells[i] }));
   return { tracksByPlayer: [track, track], players: [player, player], t: 0.2, config: CONFIG, characters, faces: ['happy', 'happy'] };
 }

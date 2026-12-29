@@ -11,6 +11,7 @@ import { isBlowing } from '../game/judge.js';
 import { sampleTrack } from '../game/track.js';
 import { placeCharacter } from './layout.js';
 import { drawCorner } from './feedback.js';
+import { growthTriangles } from './growth.js';
 
 // 畫曲線時每隔幾秒取樣一個點（1/60 秒：捲動一幀大約走這麼多，線看起來是平滑的）
 const SAMPLE_STEP = 1 / 60;
@@ -67,7 +68,7 @@ export function visibleTimeRange(t, config) {
  * @param state.characters    [1P 的人物, 2P 的人物]，每個是 { image, outlet, mirror, faceImage, faces } 或 null；可以省略
  * @param state.faces         [1P 的表情, 2P 的表情]（'normal'、'happy'、'surprised'、'note'，見 feedback.js 的 FaceState）；可以省略
  *
- * 圖層由下到上：底色 → 中央虛線 → 灰色曲線 → 亮的片段 → 人物 → 偵測條 → 連接線 → 音高點 → 「找不到手」
+ * 圖層由下到上：底色 → 中央虛線 → 灰色曲線 → 人物 → 色塊（吹對的地方，見 growth.js）→ 偵測條 → 連接線 → 音高點 → 「找不到手」
  *              → 最上層：上方兩角的判定回饋（表情、判定字、Combo、命中率）
  */
 export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config, characters = [], faces = ['normal', 'normal'] }) {
@@ -79,18 +80,22 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
   // 曲線的粗細：故意比判定範圍（2 × 容許誤差 × 音域高度）細，點在線上一定算對準（見 config.js 的 trackLineWidth）
   const trackThickness = config.trackLineWidth * height;
 
-  players.forEach((player, i) => {
-    // 只畫自己那半邊：1P 在左半、2P 在右半（曲線走到中央就消失）
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(i === 0 ? 0 : width / 2, 0, width / 2, height);
-    ctx.clip();
-    drawTrack(ctx, tracksByPlayer[i], player.lit, i, t, { width, height }, trackThickness, config);
+  players.forEach((_, i) => {
+    clipToHalf(ctx, i, width, height);
+    drawTrack(ctx, tracksByPlayer[i], i, t, { width, height }, trackThickness, config);
     ctx.restore();
   });
 
   // 人物畫在曲線上面（使用者 2026-12-27 決定：灰線在人物後面，人物完整）；圖還沒載入的位置是 null
   const placements = players.map((_, i) => drawCharacter(ctx, characters[i], i, { width, height }, config));
+
+  // 色塊畫在人物上面（美術規格書第 05 節：生成面在人物圖層上方），在偵測條和音高點下面（操作提示不能被遮）
+  players.forEach((player, i) => {
+    clipToHalf(ctx, i, width, height);
+    drawGrowth(ctx, tracksByPlayer[i], player, i, t, { width, height }, config);
+    ctx.restore();
+  });
+
   drawBars(ctx, width, height, config);
 
   players.forEach((player, i) => {
@@ -103,6 +108,17 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
   players.forEach((player, i) => drawCorner(ctx, {
     player, playerIndex: i, track: tracksByPlayer[i], face: faces[i], character: characters[i], t, view: { width, height }, config,
   }));
+}
+
+/**
+ * 只畫自己那半邊：1P 在左半、2P 在右半（曲線和色塊走到中央就消失）。
+ * 會先 ctx.save()，畫完要自己 ctx.restore()。
+ */
+function clipToHalf(ctx, playerIndex, width, height) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(playerIndex === 0 ? 0 : width / 2, 0, width / 2, height);
+  ctx.clip();
 }
 
 /** 中央的虛線（之後兩人色塊相遇的地方） */
@@ -130,26 +146,47 @@ function drawBars(ctx, width, height, config) {
 }
 
 /**
- * 一位玩家的題目曲線：每個片段先畫成灰色粗線，亮的時間範圍再用玩家顏色、同樣粗細畫一次。
+ * 一位玩家的題目曲線：每個片段畫成灰色粗線（吹對的地方另外畫色塊蓋上去，見 drawGrowth）。
  * 只畫畫面上看得到的時間範圍（visibleTimeRange）。
- * @param lit 每個片段的亮區段 lit[片段索引] = [[開始秒, 結束秒], ...]
  */
-function drawTrack(ctx, track, lit, playerIndex, t, view, thickness, config) {
+function drawTrack(ctx, track, playerIndex, t, view, thickness, config) {
   const [t0, t1] = visibleTimeRange(t, config);
   ctx.lineWidth = thickness;
   // 平頭：線的兩端剛好停在時間的邊界。圓頭會在兩端各多出半個線寬（約 0.46 秒），
   // 灰線會比判定的範圍早出現、晚消失，休止的斷開也會被蓋掉（畫面就不等於判定了）
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
-  track.segments.forEach((seg, n) => {
-    if (seg.end <= t0 || seg.start >= t1) return; // 整段不在畫面上
-    ctx.strokeStyle = COLORS.noteGray;
+  ctx.strokeStyle = COLORS.noteGray;
+  for (const seg of track.segments) {
+    if (seg.end <= t0 || seg.start >= t1) continue; // 整段不在畫面上
     strokeTrackPart(ctx, track, seg, seg.start, seg.end, playerIndex, t, view, config);
-    ctx.strokeStyle = COLORS.player[playerIndex];
-    for (const [from, to] of lit[n] || []) {
-      strokeTrackPart(ctx, track, seg, from, to, playerIndex, t, view, config);
-    }
-  });
+  }
+}
+
+/**
+ * 一位玩家的色塊：growth.js 算出歌曲時間座標的三角形，這裡換成畫面座標畫出來。
+ * 三角形的時間和曲線用同一套 timeToX、pitchToY，所以色塊一定貼著題目、跟著題目捲動。
+ */
+function drawGrowth(ctx, track, player, playerIndex, t, view, config) {
+  const triangles = growthTriangles(
+    track, player.lit, player.breathLog ?? new Map(), playerIndex, config, visibleTimeRange(t, config),
+  );
+  // 頂點 → 畫面座標：offset 是往上長多少（舞台高的比例），畫面的 y 往下是正的，所以用減的
+  const toScreen = v => [timeToX(v.time, t, playerIndex, view.width, config), pitchToY(v.pitch, view.height) - v.offset * view.height];
+  ctx.lineWidth = 1;
+  ctx.lineJoin = 'round';
+  for (const { vertices, color } of triangles) {
+    ctx.beginPath();
+    ctx.moveTo(...toScreen(vertices[0]));
+    ctx.lineTo(...toScreen(vertices[1]));
+    ctx.lineTo(...toScreen(vertices[2]));
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    // 用同色描一次細邊：相鄰兩個三角形之間的抗鋸齒會留下一條淡淡的底色細縫，描邊把它蓋住
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
 }
 
 /** 沿著曲線把時間 [from, to] 這一段畫成一條線（會先和畫面上看得到的範圍取交集） */

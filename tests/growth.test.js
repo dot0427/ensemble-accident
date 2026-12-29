@@ -141,6 +141,11 @@ test('每一格兩個三角形', () => {
   for (const tri of triangles) assert.equal(tri.vertices.length, 3);
 });
 
+test('中間沒有骨架點的亮區段沒有面積，不產生三角形（不然描邊會畫出一條細線）', () => {
+  // 0.31–0.5 秒中間沒有刻度、也沒有轉角：只有兩個尖端
+  assert.deepEqual(growthTriangles(flat, [[[0.31, 0.5]]], logOf(100), 0, CONFIG), []);
+});
+
 test('shadeColor：每個通道乘 (1 − amount)', () => {
   assert.equal(shadeColor('#ffffff', 0.5), '#808080');
   assert.equal(shadeColor('#599B9D', 0), '#599b9d');
