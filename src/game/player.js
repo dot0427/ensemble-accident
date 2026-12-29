@@ -8,6 +8,21 @@ import { CONFIG } from './config.js';
 import { STATE, judgeFrame, addLitInterval, hitRate, isBlowing } from './judge.js';
 import { NoteTracker } from './grade.js';
 
+/**
+ * 時間範圍 [from, to) 經過了哪些刻度：回傳所有 from ≤ k × step < to 的整數 k（由小到大）。
+ * 刻度是色塊的切面分界（見 docs/superpowers/specs/2026-12-29-growth-design.md「吹氣紀錄」）。
+ * 相鄰兩幀的範圍剛好接起來（這一幀的 from ＝ 上一幀的 to），比較都用 k * step 這個算式，
+ * 所以每個刻度只會落在一幀，和畫面更新率無關。
+ */
+export function ticksIn(from, to, step) {
+  const ticks = [];
+  // 從 from ÷ step 附近開始找；浮點誤差可能讓估計差一格，所以先往前退一格再逐一檢查
+  for (let k = Math.floor(from / step) - 1; k * step < to; k++) {
+    if (k * step >= from) ticks.push(k);
+  }
+  return ticks;
+}
+
 export class Player {
   /**
    * @param index 0 是 1P，1 是 2P
@@ -21,6 +36,9 @@ export class Player {
     this.lit = [];            // 曲線每個片段各自的亮區段：lit[片段索引] = [[開始秒, 結束秒], ...]
     this.notes = null;        // 每個音的判定（NoteTracker），reset 時建立
     this.lastGrade = null;    // 最近一次判定 { grade, noteIndex, time, combo }，畫面的角落用
+    // 吹氣紀錄：刻度索引 k → 歌曲時間 k × blockStep 那一刻的吹氣值（色塊的粗細用，見 src/ui/growth.js）。
+    // 記在固定的歌曲時間上，不是每幀記，所以色塊形狀和畫面更新率無關
+    this.breathLog = new Map();
   }
 
   /** 執行中換輸入來源（例如手勢偵測不穩時改成鍵盤） */
@@ -28,12 +46,13 @@ export class Player {
     this.input = input;
   }
 
-  /** 開新的一局：清掉上一局的亮區段、狀態和判定。track ＝ 這位玩家的題目曲線 */
+  /** 開新的一局：清掉上一局的亮區段、狀態、判定和吹氣紀錄。track ＝ 這位玩家的題目曲線 */
   reset(track, config = CONFIG) {
     this.lit = Array.from({ length: track.segments.length }, () => []);
     this.state = STATE.IDLE;
     this.notes = new NoteTracker(track, config);
     this.lastGrade = null;
+    this.breathLog = new Map();
   }
 
   /** 目前的 Combo、最高 Combo、四種判定各幾個（NoteTracker 記的） */
@@ -51,6 +70,8 @@ export class Player {
     // 切換分頁回來時，兩幀可能差好幾秒；最多只補算 maxDt，避免一次灌進一大段
     const from = Math.max(tPrev, t - config.maxDt);
     this.last = this.input.read();
+    // 這一幀經過的每個刻度，記下現在的吹氣值（被 maxDt 夾掉的時間不記，那段也不會亮）
+    for (const k of ticksIn(from, t, config.blockStep)) this.breathLog.set(k, this.last.breath);
     const result = judgeFrame(track, this.last, from, t, config);
     this.state = result.state;
     for (const { segmentIndex, from: a, to: b } of result.lit) {

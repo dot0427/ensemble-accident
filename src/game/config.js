@@ -86,6 +86,10 @@ export const CONFIG = {
   cornerCombo: { top: 0.07, size: 0.025 },  // N COMBO
   cornerRate: { top: 0.098, size: 0.018 },  // 命中率
 
+  // ---------- 色塊生長：設計見 docs/superpowers/specs/2026-12-29-growth-design.md ----------
+  // 吹對的地方沿著題目曲線長出低多邊形色塊。數值都是起點，要在瀏覽器看了再調
+  blockStep: 0.3,             // 刻度間距（秒）：每隔這麼久一個切面分界，也記一次吹氣值。1080p 全螢幕約 38 px 一格
+
   // ---------- 聲音：設計見 docs/superpowers/specs/2026-12-27-sound-design.md（樂器音色在 src/audio/instruments.js） ----------
   soundWrongGrace: 0.2,       // 休止中連續吹超過幾秒才破音（句尾多吹一點點不會破音）
   soundGlide: 0.02,           // 音高、音量、破音量平滑跟上的時間常數（秒）：越小越跟手，太小可能有雜音
