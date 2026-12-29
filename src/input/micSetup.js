@@ -1,5 +1,5 @@
 // 麥克風設定流程（工作人員開場做一次）：
-//   opening   開啟中：取得權限、列出麥克風、全部打開
+//   opening   開啟中：取得權限、列出麥克風、全部打開（打不開的跳過，例如被別的程式佔用的）
 //   calibrate ① 請保持安靜：量每支麥克風的底噪，算出各自的門檻
 //   assign1   ② 請對著 1P 的麥克風吹氣：哪一支上升最多、連續超過門檻 0.3 秒，就是 1P
 //   assign2   ③ 請對著 2P 的麥克風吹氣：從剩下的麥克風裡找
@@ -11,7 +11,7 @@
 
 import { CONFIG } from '../game/config.js';
 import { floorFromLevels, thresholdFromFloor, BlowDetector, isWeakBlow } from './breath.js';
-import { listMics, openMics, closeMic, micErrorMessage, SAME_DEVICE_MESSAGE, browserMicDeps } from './mic.js';
+import { listMics, openAvailableMics, closeMic, micErrorMessage, SAME_DEVICE_MESSAGE, browserMicDeps } from './mic.js';
 
 export class MicSetupFlow {
   /**
@@ -23,7 +23,7 @@ export class MicSetupFlow {
     this.deps = deps;
     this.step = 'idle';
     this.error = null;
-    // 打開的麥克風：openMics 的結果，再加上 db（這一刻的音量）、samples（量底噪時的紀錄）、floorDb、thresholdDb
+    // 打開的麥克風：openAvailableMics 的結果，再加上 db（這一刻的音量）、samples（量底噪時的紀錄）、floorDb、thresholdDb
     this.mics = [];
     this.assigned = [null, null]; // [1P, 2P]：{ deviceId, peakDb, weak }
     this.detector = null;
@@ -45,14 +45,15 @@ export class MicSetupFlow {
         this.setError(`只找到 ${devices.length} 支麥克風，請再插一支後按重來`);
         return;
       }
-      const mics = await openMics(this.deps, devices);
+      const { mics, firstError } = await openAvailableMics(this.deps, devices);
       if (run !== this.runId) {
         mics.forEach(closeMic);
         return;
       }
       this.mics = mics.map(mic => ({ ...mic, db: -100, samples: [], floorDb: null, thresholdDb: null }));
       if (this.mics.length < 2) {
-        this.setError(SAME_DEVICE_MESSAGE + '，請換一個 USB 插孔或換一支麥克風');
+        // 不夠兩支：有打不開的就說打不開的原因（權限被拒、被佔用…），不然就是兩支被系統當成同一支
+        this.setError(firstError ? micErrorMessage(firstError) : SAME_DEVICE_MESSAGE + '，請換一個 USB 插孔或換一支麥克風');
         return;
       }
       this.step = 'calibrate';

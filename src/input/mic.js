@@ -114,19 +114,46 @@ export async function openMics({ mediaDevices, createChannel }, devices) {
   try {
     for (const { deviceId, label } of devices) {
       const stream = await mediaDevices.getUserMedia(micConstraints(deviceId));
-      const track = stream.getAudioTracks()[0];
-      const actualId = track.getSettings?.().deviceId ?? deviceId;
-      if (mics.some(m => m.actualId === actualId)) {
-        stopTracks(stream);
-        continue;
-      }
-      mics.push({ deviceId, label, actualId, stream, channel: createChannel(stream) });
+      addMic(mics, { deviceId, label, stream }, createChannel);
     }
     return mics;
   } catch (error) {
     mics.forEach(closeMic);
     throw error;
   }
+}
+
+/**
+ * 跟 openMics 一樣，但打不開的麥克風跳過、不中斷（設定流程用：現場電腦可能還有筆電內建、
+ * 攝影機的麥克風或虛擬裝置，其中一支被別的程式佔用，不應該害整個設定失敗）。
+ * @returns { mics, firstError }：firstError 是第一支打不開的錯誤（全部都打開就是 null），
+ *          打開的不夠用時，呼叫的人用它告訴工作人員原因
+ */
+export async function openAvailableMics({ mediaDevices, createChannel }, devices) {
+  const mics = [];
+  let firstError = null;
+  for (const { deviceId, label } of devices) {
+    let stream;
+    try {
+      stream = await mediaDevices.getUserMedia(micConstraints(deviceId));
+    } catch (error) {
+      firstError ??= error;
+      continue;
+    }
+    addMic(mics, { deviceId, label, stream }, createChannel);
+  }
+  return { mics, firstError };
+}
+
+/** 把開好的串流加進 mics；實際裝置代碼和已經有的重複（系統當成同一支）就馬上關掉、不加 */
+function addMic(mics, { deviceId, label, stream }, createChannel) {
+  const track = stream.getAudioTracks()[0];
+  const actualId = track.getSettings?.().deviceId ?? deviceId;
+  if (mics.some(m => m.actualId === actualId)) {
+    stopTracks(stream);
+    return;
+  }
+  mics.push({ deviceId, label, actualId, stream, channel: createChannel(stream) });
 }
 
 /**
