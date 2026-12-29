@@ -12,6 +12,7 @@ import { sampleTrack } from '../game/track.js';
 import { placeCharacter } from './layout.js';
 import { drawCorner } from './feedback.js';
 import { growthTriangles } from './growth.js';
+import { fusionStyle, bridgeTriangles } from './fusion.js';
 
 // 畫曲線時每隔幾秒取樣一個點（1/60 秒：捲動一幀大約走這麼多，線看起來是平滑的）
 const SAMPLE_STEP = 1 / 60;
@@ -68,7 +69,8 @@ export function visibleTimeRange(t, config) {
  * @param state.characters    [1P 的人物, 2P 的人物]，每個是 { image, outlet, mirror, faceImage, faces } 或 null；可以省略
  * @param state.faces         [1P 的表情, 2P 的表情]（'normal'、'happy'、'surprised'、'note'，見 feedback.js 的 FaceState）；可以省略
  *
- * 圖層由下到上：底色 → 中央虛線 → 灰色曲線 → 人物 → 色塊（吹對的地方，見 growth.js）→ 偵測條 → 連接線 → 音高點 → 「找不到手」
+ * 圖層由下到上：底色 → 中央虛線 → 灰色曲線 → 人物 → 色塊（吹對的地方，見 growth.js）→ 中線上的融合連接面（見 fusion.js）
+ *              → 偵測條 → 連接線 → 音高點 → 「找不到手」
  *              → 最上層：上方兩角的判定回饋（表情、判定字、Combo、命中率）
  */
 export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, config, characters = [], faces = ['normal', 'normal'] }) {
@@ -90,11 +92,19 @@ export function drawFrame(ctx, { width, height }, { tracksByPlayer, players, t, 
   const placements = players.map((_, i) => drawCharacter(ctx, characters[i], i, { width, height }, config));
 
   // 色塊畫在人物上面（美術規格書第 05 節：生成面在人物圖層上方），在偵測條和音高點下面（操作提示不能被遮）
+  // 雙人融合：兩人一起吹對、色塊碰到的地方，走到中央附近時變胖、中間換成合作色（見 fusion.js）
+  const centerTime = visibleTimeRange(t, config)[0]; // 現在正好走到中央的歌曲時間
+  const lits = players.map(p => p.lit);
+  const logs = players.map(p => p.breathLog ?? new Map());
+  const style = fusionStyle(tracksByPlayer, lits, centerTime, config);
   players.forEach((player, i) => {
     clipToHalf(ctx, i, width, height);
-    drawGrowth(ctx, tracksByPlayer[i], player, i, t, { width, height }, config);
+    drawGrowth(ctx, tracksByPlayer[i], player, i, t, { width, height }, config, style);
     ctx.restore();
   });
+  // 中線上的連接面：中央這一刻兩人碰到才有，把左右兩邊接起來（不裁切，畫在中線兩側）
+  fillTriangles(ctx, bridgeTriangles(tracksByPlayer, lits, logs, centerTime, config),
+    v => [width * (0.5 + v.dx), pitchToY(v.pitch, height) - v.offset * height]);
 
   drawBars(ctx, width, height, config);
 
@@ -166,13 +176,22 @@ function drawTrack(ctx, track, playerIndex, t, view, thickness, config) {
 /**
  * 一位玩家的色塊：growth.js 算出歌曲時間座標的三角形，這裡換成畫面座標畫出來。
  * 三角形的時間和曲線用同一套 timeToX、pitchToY，所以色塊一定貼著題目、跟著題目捲動。
+ * @param style 雙人融合的 style（見 fusion.js 的 fusionStyle）
  */
-function drawGrowth(ctx, track, player, playerIndex, t, view, config) {
+function drawGrowth(ctx, track, player, playerIndex, t, view, config, style) {
   const triangles = growthTriangles(
-    track, player.lit, player.breathLog ?? new Map(), playerIndex, config, visibleTimeRange(t, config),
+    track, player.lit, player.breathLog ?? new Map(), playerIndex, config, visibleTimeRange(t, config), style,
   );
   // 頂點 → 畫面座標：offset 是往上長多少（舞台高的比例），畫面的 y 往下是正的，所以用減的
-  const toScreen = v => [timeToX(v.time, t, playerIndex, view.width, config), pitchToY(v.pitch, view.height) - v.offset * view.height];
+  fillTriangles(ctx, triangles,
+    v => [timeToX(v.time, t, playerIndex, view.width, config), pitchToY(v.pitch, view.height) - v.offset * view.height]);
+}
+
+/**
+ * 把一組三角形填色畫出來（色塊、連接面、結算的合奏作品共用）。
+ * @param toScreen 頂點 → 畫面座標 [x, y]
+ */
+function fillTriangles(ctx, triangles, toScreen) {
   ctx.lineWidth = 1;
   ctx.lineJoin = 'round';
   for (const { vertices, color } of triangles) {
