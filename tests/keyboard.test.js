@@ -2,7 +2,7 @@
 // 用 Node 內建的 EventTarget 假裝成瀏覽器的 window，用可以手動前進的假時鐘代替 performance.now()
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { KeyboardInput, P1_KEYS } from '../src/input/keyboard.js';
+import { KeyboardInput, P1_KEYS, P2_KEYS } from '../src/input/keyboard.js';
 
 // 測試用的格子：0, 0.1, 0.2, …, 1.0（11 格），比較好算
 const GRID = Array.from({ length: 11 }, (_, i) => i / 10);
@@ -16,10 +16,17 @@ beforeEach(() => {
   kb = new KeyboardInput(P1_KEYS, { target, now: () => clock, ...OPTS });
 });
 
-/** 送出一個按鍵事件，回傳事件本身（用來檢查有沒有 preventDefault） */
-function send(type, key, t = target) {
+// 一般情況下（沒開輸入法）按鍵的 key 對應到哪個實體按鍵 code，測試寫 down('w') 比較好讀
+const CODE = { ' ': 'Space', w: 'KeyW', W: 'KeyW', s: 'KeyS', x: 'KeyX' };
+
+/**
+ * 送出一個按鍵事件，回傳事件本身（用來檢查有沒有 preventDefault）。
+ * code 省略時照 CODE 表；要模擬輸入法時另外指定（例如 key 是 'Process'、code 是 'KeyW'）
+ */
+function send(type, key, t = target, code = CODE[key]) {
   const e = new Event(type, { cancelable: true });
   Object.defineProperty(e, 'key', { value: key });
+  Object.defineProperty(e, 'code', { value: code });
   t.dispatchEvent(e);
   return e;
 }
@@ -125,4 +132,26 @@ test('blur releases all keys', () => {
 test('對應的按鍵會 preventDefault，其他按鍵不會', () => {
   assert.equal(down(' ').defaultPrevented, true);
   assert.equal(down('x').defaultPrevented, false);
+});
+
+test('中文輸入法開著（key 變成 Process）：W 和空白鍵照樣有效', () => {
+  // Windows 的注音輸入法在中文模式時，字母鍵和空白鍵的 key 會回報 'Process'，但 code 還是實體按鍵
+  send('keydown', 'Process', target, 'KeyW');
+  assert.ok(near(kb.read().pitch, 0.6));
+  send('keydown', 'Process', target, 'Space');
+  assert.equal(kb.read().breath, 80);
+  send('keyup', ' ', target, 'Space');
+  assert.equal(kb.read().breath, 0);
+});
+
+test('2P：方向鍵調音高，主鍵盤和數字鍵盤的 Enter 都能吹氣', () => {
+  const t2 = new EventTarget();
+  const kb2 = new KeyboardInput(P2_KEYS, { target: t2, now: () => clock, ...OPTS });
+  send('keydown', 'ArrowUp', t2, 'ArrowUp');
+  assert.ok(near(kb2.read().pitch, 0.6));
+  send('keydown', 'Enter', t2, 'Enter');
+  assert.equal(kb2.read().breath, 80);
+  send('keyup', 'Enter', t2, 'Enter');
+  send('keydown', 'Enter', t2, 'NumpadEnter');
+  assert.equal(kb2.read().breath, 80);
 });
