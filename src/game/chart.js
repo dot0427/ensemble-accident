@@ -70,11 +70,6 @@ export function buildTimedNotes(part, bpm) {
     .sort((a, b) => a.start - b.start);
 }
 
-/** 歌曲長度（秒）＝最後一個音符的結尾 */
-export function songDuration(timedNotes) {
-  return timedNotes.reduce((max, n) => Math.max(max, n.end), 0);
-}
-
 /**
  * 鍵盤用的「格子」：音高範圍內每個半音一格（MIDI midiLow 到 midiHigh）。
  * 用 midiToPitch 算，和音符的 pitch 用同一個公式，停在格子上時就會和音符「剛好相等」。

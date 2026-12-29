@@ -153,3 +153,21 @@ test('重來（begin）會重新量底噪：舊的分配清掉', async () => {
   assert.equal(flow.step, 'calibrate');
   assert.deepEqual(flow.assigned, [null, null]);
 });
+
+// 現場電腦可能還有其他麥克風（筆電內建、攝影機的麥克風、虛擬裝置），被別的程式獨佔時打不開
+const busy = id => ({ audio }) => (audio?.deviceId?.exact === id ? namedError('NotReadableError') : null);
+
+test('三支裡有一支打不開 → 跳過它，用另外兩支繼續設定', async () => {
+  const { flow } = makeFlow({ fail: busy('c') });
+  await flow.begin();
+  assert.equal(flow.step, 'calibrate');
+  assert.deepEqual(flow.levels().map(l => l.deviceId), ['a', 'b']);
+});
+
+test('打開的不到兩支 → step error，顯示打不開的原因，已開的串流都被關掉', async () => {
+  const { flow, media } = makeFlow({ fail: ({ audio }) => (audio?.deviceId?.exact === 'a' ? null : namedError('NotReadableError')) });
+  await flow.begin();
+  assert.equal(flow.step, 'error');
+  assert.match(flow.error, /佔用/);
+  assert.ok(media.tracks.every(t => t.stopped));
+});

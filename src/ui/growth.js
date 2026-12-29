@@ -2,8 +2,10 @@
 //
 // 設計見 docs/superpowers/specs/2026-12-29-growth-design.md
 //
-// 做法：每一段亮區段 [a, b] 沿著時間取「骨架點」（兩端的尖端、經過的刻度、曲線轉角），
-// 每個骨架點往正上方、正下方各長出一個頂點，相鄰兩個骨架點之間切成兩個三角形。
+// 做法：每一段亮區段 [a, b] 沿著時間取「骨架點」（兩端的尖端、經過的刻度、曲線轉角、滑音中間的點），
+// 每個骨架點往曲線的上、下兩側各長出一個頂點，相鄰兩個骨架點之間切成兩個三角形。
+// 「往上、往下」是沿著曲線的法線（垂直於曲線的方向）：這裡只算長多少（offset）和曲線的斜率（slope），
+// 實際的方向要看畫面的比例（一秒幾像素、音高 1 幾像素），由 render.js 換算（見 render.js 的 normalPoint）。
 //
 // 輸出用「歌曲時間」當座標（不是畫面像素），也不看現在的時間 t，
 // 只由 lit（吹對的時間）和 breathLog（每個刻度的吹氣值）決定。
@@ -50,62 +52,104 @@ export function breathWidth(breath, config = CONFIG) {
   return config.blockWidth[0] + (config.blockWidth[1] - config.blockWidth[0]) * u;
 }
 
-/** 片段裡所有的曲線轉角：每個音的結尾（滑音開始）和下一個音的開頭（滑音結束） */
-export function cornerTimes(segment) {
-  const times = [];
+/**
+ * 一段亮區段 [a, b] 中間的骨架點（不含兩端的尖端），依時間排序：
+ *   'tick'   經過的刻度（每 step 秒一個），之後會前後錯開一點，做出低多邊形的錯落感
+ *   'corner' 曲線轉角（音和滑音的交界）
+ *   'glide'  滑音中間的點（每段滑音切成 blockGlideParts 份），讓色塊跟著 S 形曲線彎
+ * 轉角和滑音的點不錯開：錯開會讓色塊的邊切過轉角，露出底下的灰線。
+ * @param step 刻度間距（遊戲中是 blockStep，結算的合奏作品是 artStep）
+ * @returns Array<{ base, kind }>
+ */
+export function skeletonBases(segment, a, b, step, config = CONFIG) {
+  const bases = [];
   segment.notes.forEach((note, i) => {
-    times.push(note.end);
-    if (segment.notes[i + 1]) times.push(segment.notes[i + 1].start);
+    const next = segment.notes[i + 1];
+    bases.push({ base: note.end, kind: 'corner' });            // 音結束（滑音開始）
+    if (!next) return;
+    for (let j = 1; j < config.blockGlideParts; j++) {
+      bases.push({ base: note.end + (next.start - note.end) * j / config.blockGlideParts, kind: 'glide' });
+    }
+    bases.push({ base: next.start, kind: 'corner' });          // 滑音結束（下一個音開始）
   });
-  return times;
+  for (let k = Math.ceil(a / step); k * step < b; k++) bases.push({ base: k * step, kind: 'tick' });
+
+  const inside = bases
+    .filter(p => p.base > a + SAME_TIME && p.base < b - SAME_TIME) // 只要 (a, b) 中間的；太靠近尖端的併進尖端
+    .sort((x, y) => x.base - y.base);
+  // 刻度和轉角（或滑音點）重疊時只留一個，留轉角那個：轉角不能錯開
+  const result = [];
+  for (const p of inside) {
+    const last = result[result.length - 1];
+    if (last && p.base - last.base < SAME_TIME) {
+      if (last.kind === 'tick') result[result.length - 1] = p;
+      continue;
+    }
+    result.push(p);
+  }
+  return result;
+}
+
+/** 曲線在 time 的斜率（音高／秒），用前後一點點的高度差算；只取片段範圍內的點 */
+function slopeAt(track, segment, time) {
+  const t0 = Math.max(segment.start, time - 1e-4);
+  const t1 = Math.min(segment.end - SAME_TIME, time + 1e-4);
+  return (sampleTrack(track, t1) - sampleTrack(track, t0)) / (t1 - t0);
+}
+
+/**
+ * 把骨架點放到曲線上：刻度點前後錯開一點時間，再取曲線在那個時間的高度和斜率。
+ * 錯開時上下兩個頂點一起移，最多是「到較近鄰居的距離 × blockShift」：
+ * 每一格左右兩邊都是直的，不會交叉翻折；移動量小於鄰居距離的一半，前後順序也不會亂。
+ * @param points [{ base, kind, up, down }]，第一個和最後一個是尖端（kind 'tip'，不移）
+ * @param hashPlayer 錯開用哪位玩家的雜湊（兩人錯落不同）
+ * @returns Array<{ base, time, pitch, slope, up, down }>
+ */
+export function placePoints(track, segment, points, hashPlayer, config = CONFIG) {
+  const last = segment.end - SAME_TIME; // 片段的範圍不含 end（sampleTrack 會回傳 null），取樣最晚到 end 前一點點
+  return points.map((p, i) => {
+    let time = p.base;
+    if (p.kind === 'tick') {
+      const gap = Math.min(p.base - points[i - 1].base, points[i + 1].base - p.base);
+      time += config.blockShift * (2 * hash01(hashPlayer, toMs(p.base), 2) - 1) * gap;
+    }
+    const sampleAt = Math.min(time, last);
+    return { base: p.base, time, pitch: sampleTrack(track, sampleAt), slope: slopeAt(track, segment, sampleAt), up: p.up, down: p.down };
+  });
 }
 
 /**
  * 一段亮區段 [a, b] 的骨架點，依時間排序。
  * @param segment   這段亮區段所在的片段（track.segments 的其中一個）
  * @param breathLog Map：刻度索引 k → 吹氣值（Player 記的）
- * @returns Array<{ base, time, pitch, up, down }>
+ * @returns Array<{ base, time, pitch, slope, up, down }>
  *   base：骨架點本來的時間；time：錯開後的時間（頂點畫在這個時間的曲線位置）；
- *   pitch：曲線在 time 的高度；up、down：往上、往下的半寬（舞台高的比例）
+ *   pitch、slope：曲線在 time 的高度和斜率（音高／秒）；up、down：往上、往下長多少（舞台高的比例）
  */
 export function skeletonPoints(track, segment, a, b, breathLog, playerIndex, config = CONFIG) {
   const step = config.blockStep;
-
-  // 1. 中間的骨架點：經過的刻度 ＋ 經過的曲線轉角（音和滑音的交界）
-  const bases = cornerTimes(segment);
-  for (let k = Math.ceil(a / step); k * step < b; k++) bases.push(k * step);
-  const inner = bases
-    .filter(time => time > a + SAME_TIME && time < b - SAME_TIME) // 只要 (a, b) 中間的；太靠近尖端的併進尖端
-    .sort((x, y) => x - y)
-    .filter((time, i, list) => i === 0 || time - list[i - 1] >= SAME_TIME); // 刻度和轉角重疊時只留一個
-
-  // 2. 骨架點的寬度（還沒錯開）
-  const points = [{ base: a, up: 0, down: 0 }]; // 起點尖端：寬度 0
-  for (const base of inner) {
-    // 吹氣值：前面最近的刻度（刻度本身就是它自己）；沒有紀錄就當成剛好在門檻（最細）
+  const points = [{ base: a, kind: 'tip', up: 0, down: 0 }]; // 起點尖端：寬度 0
+  for (const { base, kind } of skeletonBases(segment, a, b, step, config)) {
+    // 吹氣值：前面最近的刻度（刻度本身就是它自己）
     // + 1e-9：浮點誤差，例如 1.2 ÷ 0.3 會算成 3.9999999999999996，要算成刻度 4
     const width = breathWidth(breathLog.get(Math.floor(base / step + 1e-9)), config);
     // 兩端收細：離尖端不到一個刻度間距的點按比例變細。最前端每越過一個刻度，那點從 0 慢慢打開，不會突然跳寬
     const ease = Math.min(1, (base - a) / step, (b - base) / step);
+    if (kind === 'glide') {
+      // 滑音中間的點：只要粗到蓋住灰線（blockGlideWidth），不跟吹氣變胖，也不錯落。
+      // 陡的滑音一開始就幾乎轉成垂直，色塊如果和音符一樣胖，彎內側的頂點會往旁邊岔出去（鰭、尖刺）；
+      // 這些點也很密（一段滑音約 0.03 秒一個），各自錯落會讓邊緣變成鋸齒
+      const half = Math.min(width * ease, config.blockGlideWidth);
+      points.push({ base, kind, up: half, down: half });
+      continue;
+    }
     // 上下兩個頂點各自乘一個 1 ± blockJitter 的係數，做出低多邊形的錯落感
     const ms = toMs(base);
     const jitter = salt => 1 + config.blockJitter * (2 * hash01(playerIndex, ms, salt) - 1);
-    points.push({ base, up: width * ease * jitter(0), down: width * ease * jitter(1) });
+    points.push({ base, kind, up: width * ease * jitter(0), down: width * ease * jitter(1) });
   }
-  points.push({ base: b, up: 0, down: 0 }); // 最前端尖端：寬度 0
-
-  // 3. 時間錯開：整個骨架點（上下兩個頂點一起）往前或往後移一點，最多是「到較近鄰居的距離 × blockShift」。
-  //    上下一起移，每一格左右兩邊都是直的，上緣一定在下緣上方，不會交叉翻折；
-  //    移動量小於鄰居距離的一半，骨架點的前後順序也不會亂。尖端不移
-  const last = segment.end - SAME_TIME; // 片段的範圍不含 end（sampleTrack 會回傳 null），取樣最晚到 end 前一點點
-  return points.map((p, i) => {
-    let time = p.base;
-    if (i > 0 && i < points.length - 1) {
-      const gap = Math.min(p.base - points[i - 1].base, points[i + 1].base - p.base);
-      time += config.blockShift * (2 * hash01(playerIndex, toMs(p.base), 2) - 1) * gap;
-    }
-    return { base: p.base, time, pitch: sampleTrack(track, Math.min(time, last)), up: p.up, down: p.down };
-  });
+  points.push({ base: b, kind: 'tip', up: 0, down: 0 }); // 最前端尖端：寬度 0
+  return placePoints(track, segment, points, playerIndex, config);
 }
 
 /**
@@ -119,6 +163,11 @@ export function shadeColor(hex, amount) {
   return '#' + channels.map(c => Math.round(c * (1 - amount)).toString(16).padStart(2, '0')).join('');
 }
 
+/** 這塊色塊夠不夠寬、值不值得畫：最寬的地方至少 blockMinWidth（合奏作品也用） */
+export function isVisible(points, config = CONFIG) {
+  return points.some(p => Math.max(p.up, p.down) >= config.blockMinWidth);
+}
+
 /**
  * 一格（相鄰兩個骨架點之間）的三角形。
  * @param left、right 骨架點 { time, pitch, up, down }
@@ -126,10 +175,10 @@ export function shadeColor(hex, amount) {
  *   core 是 null（或省略）→ 一層：兩個三角形（上左、上右、下左）和（上右、下右、下左），都用 top
  *   core 有顏色 → 由上到下三層 top、core、bottom，分界在 +up × fusionCore 和 −down × fusionCore（雙人融合用）
  *   每一層的第二個三角形暗 blockShade，做出切面感
- * @returns Array<{ vertices: [V, V, V], color }>，V ＝ { time, pitch, offset }
+ * @returns Array<{ vertices: [V, V, V], color }>，V ＝ { time, pitch, slope, offset }
  */
 export function cellTriangles(left, right, { top, core = null, bottom = top }, config = CONFIG) {
-  const at = (p, offset) => ({ time: p.time, pitch: p.pitch, offset });
+  const at = (p, offset) => ({ time: p.time, pitch: p.pitch, slope: p.slope ?? 0, offset });
   // 一層（一個四邊形）切成兩個三角形；upper、lower 是這一層上緣、下緣的 offset 算法
   const band = (upper, lower, color) => [
     { vertices: [at(left, upper(left)), at(right, upper(right)), at(left, lower(left))], color },
@@ -151,8 +200,9 @@ export function cellTriangles(left, right, { top, core = null, bottom = top }, c
  * @param style     雙人融合用，省略 ＝ 一般的色塊（見 src/ui/fusion.js 的 fusionStyle）：
  *   bulgeAt(time)：骨架點（用它本來的時間）的寬度要乘幾倍
  *   coreColor({ key, mid })：這一格中間層要換成什麼顏色，null ＝ 不換。key 是算顏色用的時間，mid 是兩個骨架點中間的時間
- * @returns Array<{ vertices: [V, V, V], color }>，V ＝ { time, pitch, offset }：
- *   畫面座標 x ＝ timeToX(time)，y ＝ pitchToY(pitch) − offset × 舞台高（上方頂點 offset > 0，下方 < 0）
+ * @returns Array<{ vertices: [V, V, V], color }>，V ＝ { time, pitch, slope, offset }：
+ *   頂點在曲線上 time 那一點，沿法線往上長 offset × 舞台高（上方頂點 offset > 0，下方 < 0），
+ *   換成畫面座標見 render.js 的 normalPoint
  */
 export function growthTriangles(track, lit, breathLog, playerIndex, config = CONFIG, range = null, style = null) {
   const palette = config.blockColors[playerIndex];
@@ -162,10 +212,11 @@ export function growthTriangles(track, lit, breathLog, playerIndex, config = CON
       // 只能整段略過，不可以把區段裁短：裁短會改變尖端和收細的位置，形狀就變了
       if (range && (b <= range[0] || a >= range[1])) continue;
       let points = skeletonPoints(track, track.segments[n], a, b, breathLog, playerIndex, config);
-      // 只有兩個尖端（中間沒經過刻度或轉角）：寬度都是 0、沒有面積。不畫，否則描邊會留下一條細線
-      if (points.length < 3) continue;
       // 雙人融合：碰到的骨架點變胖（看它本來的時間，相鄰的格子才接得起來）
       if (style) points = points.map(p => ({ ...p, up: p.up * style.bulgeAt(p.base), down: p.down * style.bulgeAt(p.base) }));
+      // 整塊最寬都不到 blockMinWidth（吹氣只碰到刻度一兩幀）：畫出來只是 2–3 px 的小色點，不畫。
+      // 只有兩個尖端（中間沒有骨架點）的寬度是 0，也在這裡略過，否則描邊會留下一條細線
+      if (!isVisible(points, config)) continue;
       for (let i = 0; i + 1 < points.length; i++) {
         const left = points[i];
         const right = points[i + 1];

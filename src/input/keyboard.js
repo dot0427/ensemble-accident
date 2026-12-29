@@ -13,13 +13,12 @@
 import { CONFIG } from '../game/config.js';
 import { semitonePitches } from '../game/chart.js';
 
-export const P1_KEYS = { up: 'w', down: 's', blow: ' ' };
-export const P2_KEYS = { up: 'ArrowUp', down: 'ArrowDown', blow: 'Enter' };
-
-/** 單一字母不分大小寫（開著大寫鎖定時 W 也要有效），其他按鍵名稱照原樣 */
-function normalize(key) {
-  return key.length === 1 ? key.toLowerCase() : key;
-}
+// 按鍵用 event.code（實體按鍵的位置）判斷，不用 event.key（按出來的字）：
+//   - 中文輸入法（例如 Windows 的注音）開著時，字母鍵和空白鍵的 key 會變成 'Process'，code 不受影響
+//   - 大寫鎖定、Shift 也不影響 code
+// 每個動作可以對應好幾個按鍵（例如主鍵盤和數字鍵盤的 Enter）
+export const P1_KEYS = { up: ['KeyW'], down: ['KeyS'], blow: ['Space'] };
+export const P2_KEYS = { up: ['ArrowUp'], down: ['ArrowDown'], blow: ['Enter', 'NumpadEnter'] };
 
 /** 找出最接近 value 的格子索引 */
 function closestIndex(pitches, value) {
@@ -32,7 +31,7 @@ function closestIndex(pitches, value) {
 
 export class KeyboardInput {
   /**
-   * @param keys    這位玩家用哪些按鍵 { up, down, blow }，例如 P1_KEYS
+   * @param keys    這位玩家用哪些按鍵 { up, down, blow }，每個是 event.code 的陣列，例如 P1_KEYS
    * @param target  監聽按鍵的對象，瀏覽器裡是 window（測試時換成假的）
    * @param now     取得目前時間（毫秒）的函式，瀏覽器裡用 performance.now（測試時換成假時鐘）
    * @param pitches 音高可以停的格子（由低到高的 pitch 陣列），預設每個半音一格
@@ -46,7 +45,7 @@ export class KeyboardInput {
     repeatDelay = CONFIG.keyboardRepeatDelay,
     repeatInterval = CONFIG.keyboardRepeatInterval,
   } = {}) {
-    this.keys = { up: normalize(keys.up), down: normalize(keys.down), blow: normalize(keys.blow) };
+    this.keys = keys;
     this.now = now;
     this.pitches = pitches;
     this.repeatDelay = repeatDelay * 1000;       // 內部用毫秒
@@ -66,11 +65,10 @@ export class KeyboardInput {
     });
   }
 
-  /** 這個按鍵是這位玩家的哪個動作？回傳 'up'／'down'／'blow'，不是的話回傳 null */
-  actionOf(key) {
-    const k = normalize(key);
+  /** 這個實體按鍵（event.code）是這位玩家的哪個動作？回傳 'up'／'down'／'blow'，不是的話回傳 null */
+  actionOf(code) {
     for (const action of ['up', 'down', 'blow']) {
-      if (this.keys[action] === k) return action;
+      if (this.keys[action].includes(code)) return action;
     }
     return null;
   }
@@ -86,7 +84,7 @@ export class KeyboardInput {
   }
 
   onKey(event, pressed) {
-    const action = this.actionOf(event.key);
+    const action = this.actionOf(event.code);
     if (!action) return;
     // 擋掉瀏覽器預設行為：空白鍵、方向鍵會捲動網頁，Enter 會按到正在焦點上的按鈕
     event.preventDefault();

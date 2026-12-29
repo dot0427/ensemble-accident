@@ -12,7 +12,7 @@
 
 import { CONFIG } from '../game/config.js';
 import { sampleTrack } from '../game/track.js';
-import { hash01, toMs, breathWidth, shadeColor, cornerTimes, cellTriangles } from './growth.js';
+import { hash01, toMs, breathWidth, cellTriangles, skeletonBases, placePoints, isVisible } from './growth.js';
 
 /** 曲線在 time 的高度；剛好在片段結尾（sampleTrack 不含 end，會回傳 null）時往前取一點點 */
 function pitchAt(track, time) {
@@ -83,36 +83,15 @@ export function fusionStyle(tracks, lits, centerTime, config = CONFIG) {
 }
 
 /**
- * 中線上的連接面：中央這一刻兩人的色塊碰到，就在中線兩側各 fusionBridge 寬的地方畫一個四邊形（兩個三角形），
- * 左邊接 1P 的色塊、右邊接 2P 的色塊。沒碰到就是空陣列。
- * 高度跟著兩人那一刻的粗細（含兩端收細、乘 fusionBulge，不加錯落），所以一人快停止時連接面也跟著變細。
+ * 中線上的連接面要用什麼顏色：中央這一刻兩人的色塊碰到才有，沒碰到是 null（不畫）。
  * 顏色每個刻度間距換一次（像色塊一格一格流進中央），同一個刻度間距內不變，不會閃爍。
- * @param breathLogs [1P 的 breathLog, 2P 的 breathLog]
- * @returns Array<{ vertices: [B, B, B], color }>，B ＝ { dx, pitch, offset }：
- *   畫面 x ＝ 寬 × (0.5 + dx)，y ＝ pitchToY(pitch) − offset × 舞台高
+ * 連接面的位置和大小由 render.js 量兩邊色塊在中線上的實際邊緣決定（見 render.js 的 drawBridge）。
  */
-export function bridgeTriangles(tracks, lits, breathLogs, centerTime, config = CONFIG) {
-  if (!touchingAt(centerTime, tracks, lits, config)) return [];
-  const step = config.blockStep;
-  const k = Math.floor(centerTime / step + 1e-9); // 現在在第幾個刻度間距（+ 1e-9：浮點誤差）
-  // 兩位玩家各自在中央那一刻的位置和半寬
-  const sides = [0, 1].map(i => {
-    const [a, b] = litIntervalAt(lits[i], centerTime);
-    const ease = Math.min(1, (centerTime - a) / step, (b - centerTime) / step); // 和色塊一樣兩端收細
-    const half = breathWidth(breathLogs[i].get(k), config) * ease * config.fusionBulge;
-    return { pitch: pitchAt(tracks[i], centerTime), half };
-  });
-  const at = (i, dx, top) => ({ dx, pitch: sides[i].pitch, offset: top ? sides[i].half : -sides[i].half });
-  const leftTop = at(0, -config.fusionBridge, true);
-  const leftBottom = at(0, -config.fusionBridge, false);
-  const rightTop = at(1, config.fusionBridge, true);
-  const rightBottom = at(1, config.fusionBridge, false);
+export function bridgeColor(tracks, lits, centerTime, config = CONFIG) {
+  if (!touchingAt(centerTime, tracks, lits, config)) return null;
+  const k = Math.floor(centerTime / config.blockStep + 1e-9); // 現在在第幾個刻度間距（+ 1e-9：浮點誤差）
   const colors = config.fusionColors;
-  const color = colors[Math.floor(hash01(0, k, 5) * colors.length)];
-  return [
-    { vertices: [leftTop, rightTop, leftBottom], color },
-    { vertices: [rightTop, rightBottom, leftBottom], color: shadeColor(color, config.blockShade) },
-  ];
+  return colors[Math.floor(hash01(0, k, 5) * colors.length)];
 }
 
 /**
@@ -135,10 +114,12 @@ export function bridgeTriangles(tracks, lits, breathLogs, centerTime, config = C
  */
 export function duetTriangles(tracks, lits, breathLogs, config = CONFIG) {
   const triangles = [];
+  // 用 1P 的片段切法去拿兩人的 lit[n]：現在兩人吹同一個旋律，片段切法一樣。
+  // 以後兩人的旋律不同（例如和聲）時，這裡要改成依時間找 2P 的亮區段
   tracks[0].segments.forEach((segment, n) => {
     for (const [a, b] of mergeIntervals([...(lits[0][n] ?? []), ...(lits[1][n] ?? [])])) {
       const points = duetPoints(tracks, lits, breathLogs, segment, a, b, config);
-      if (points.length < 3) continue; // 中間沒有骨架點：沒有面積，不畫
+      if (!isVisible(points, config)) continue; // 太細的小色點、或中間沒有骨架點（沒有面積）：不畫
       for (let i = 0; i + 1 < points.length; i++) {
         const left = points[i];
         const right = points[i + 1];
@@ -147,7 +128,8 @@ export function duetTriangles(tracks, lits, breathLogs, config = CONFIG) {
         const lit1 = litIntervalAt(lits[0], mid) !== null;
         const lit2 = litIntervalAt(lits[1], mid) !== null;
         if (!lit1 && !lit2) continue; // 兩人都沒吹對：留下灰線
-        const colorOf = i => config.blockColors[i][Math.floor(hash01(i, toMs(key), 3) * config.blockColors[i].length)];
+        // 某位玩家（0 ＝ 1P、1 ＝ 2P）在這一格的顏色：和遊戲中同一個雜湊，所以作品和遊戲中的顏色一樣
+        const colorOf = player => config.blockColors[player][Math.floor(hash01(player, toMs(key), 3) * config.blockColors[player].length)];
         const colors = touchingAt(mid, tracks, lits, config)
           ? { top: colorOf(0), core: coopColor(key, config), bottom: colorOf(1) }
           : { top: colorOf(lit1 ? 0 : 1) };
@@ -169,39 +151,29 @@ function mergeIntervals(intervals) {
   return merged;
 }
 
-/** 合奏作品一段 [a, b] 的骨架點（規則和 growth.js 的 skeletonPoints 一樣，只是格子用 artStep、上下半寬分開算） */
+/**
+ * 合奏作品一段 [a, b] 的骨架點：骨架點的位置、錯開、高度和斜率都和遊戲中一樣（growth.js 的 skeletonBases、placePoints），
+ * 只是刻度用 artStep、上下半寬分開算。位置用 1P 的曲線、錯開用 1P 的雜湊
+ */
 function duetPoints(tracks, lits, breathLogs, segment, a, b, config) {
   const step = config.artStep;
-  const bases = cornerTimes(segment);
-  for (let k = Math.ceil(a / step); k * step < b; k++) bases.push(k * step);
-  const inner = bases
-    .filter(time => time > a + 1e-6 && time < b - 1e-6)
-    .sort((x, y) => x - y)
-    .filter((time, i, list) => i === 0 || time - list[i - 1] >= 1e-6);
-
-  const points = [{ base: a, up: 0, down: 0 }];
-  for (const base of inner) {
+  const points = [{ base: a, kind: 'tip', up: 0, down: 0 }];
+  for (const { base, kind } of skeletonBases(segment, a, b, step, config)) {
     const ease = Math.min(1, (base - a) / step, (b - base) / step); // 兩端收細（距離用作品的格子）
     const bulge = touchingAt(base, tracks, lits, config) ? config.fusionBulge : 1;
     const ms = toMs(base);
     const tick = Math.floor(base / config.blockStep + 1e-9); // 吹氣紀錄用遊戲的刻度（+ 1e-9：浮點誤差）
-    // owner：這半邊用誰的吹氣（上半預設 1P、下半預設 2P；那人這時沒吹對就借另一人的）
-    const half = (owner, salt) => breathWidth(breathLogs[owner].get(tick), config) * ease * bulge * config.artWidthScale
-      * (1 + config.blockJitter * (2 * hash01(owner, ms, salt) - 1));
+    // owner：這半邊用誰的吹氣（上半預設 1P、下半預設 2P；那人這時沒吹對就借另一人的）。
+    // 和遊戲中一樣：滑音中間的點最寬 blockGlideWidth、不錯落（見 growth.js 的 skeletonPoints）
+    const half = (owner, salt) => {
+      const width = breathWidth(breathLogs[owner].get(tick), config) * ease;
+      if (kind === 'glide') return Math.min(width, config.blockGlideWidth) * bulge * config.artWidthScale;
+      return width * bulge * config.artWidthScale * (1 + config.blockJitter * (2 * hash01(owner, ms, salt) - 1));
+    };
     const upOwner = litIntervalAt(lits[0], base) ? 0 : 1;
     const downOwner = litIntervalAt(lits[1], base) ? 1 : 0;
-    points.push({ base, up: half(upOwner, 0), down: half(downOwner, 1) });
+    points.push({ base, kind, up: half(upOwner, 0), down: half(downOwner, 1) });
   }
-  points.push({ base: b, up: 0, down: 0 });
-
-  // 時間錯開（上下一起，尖端不移），用 1P 的雜湊；位置用 1P 的曲線
-  const last = segment.end - 1e-6;
-  return points.map((p, i) => {
-    let time = p.base;
-    if (i > 0 && i < points.length - 1) {
-      const gap = Math.min(p.base - points[i - 1].base, points[i + 1].base - p.base);
-      time += config.blockShift * (2 * hash01(0, toMs(p.base), 2) - 1) * gap;
-    }
-    return { base: p.base, time, pitch: sampleTrack(tracks[0], Math.min(time, last)), up: p.up, down: p.down };
-  });
+  points.push({ base: b, kind: 'tip', up: 0, down: 0 });
+  return placePoints(tracks[0], segment, points, 0, config);
 }
