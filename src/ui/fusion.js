@@ -135,6 +135,8 @@ export function bridgeTriangles(tracks, lits, breathLogs, centerTime, config = C
  */
 export function duetTriangles(tracks, lits, breathLogs, config = CONFIG) {
   const triangles = [];
+  // 用 1P 的片段切法去拿兩人的 lit[n]：現在兩人吹同一個旋律，片段切法一樣。
+  // 以後兩人的旋律不同（例如和聲）時，這裡要改成依時間找 2P 的亮區段
   tracks[0].segments.forEach((segment, n) => {
     for (const [a, b] of mergeIntervals([...(lits[0][n] ?? []), ...(lits[1][n] ?? [])])) {
       const points = duetPoints(tracks, lits, breathLogs, segment, a, b, config);
@@ -147,7 +149,8 @@ export function duetTriangles(tracks, lits, breathLogs, config = CONFIG) {
         const lit1 = litIntervalAt(lits[0], mid) !== null;
         const lit2 = litIntervalAt(lits[1], mid) !== null;
         if (!lit1 && !lit2) continue; // 兩人都沒吹對：留下灰線
-        const colorOf = i => config.blockColors[i][Math.floor(hash01(i, toMs(key), 3) * config.blockColors[i].length)];
+        // 某位玩家（0 ＝ 1P、1 ＝ 2P）在這一格的顏色：和遊戲中同一個雜湊，所以作品和遊戲中的顏色一樣
+        const colorOf = player => config.blockColors[player][Math.floor(hash01(player, toMs(key), 3) * config.blockColors[player].length)];
         const colors = touchingAt(mid, tracks, lits, config)
           ? { top: colorOf(0), core: coopColor(key, config), bottom: colorOf(1) }
           : { top: colorOf(lit1 ? 0 : 1) };
