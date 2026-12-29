@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
 import { buildTrack } from '../src/game/track.js';
 import { shadeColor, growthTriangles } from '../src/ui/growth.js';
-import { touchingAt, bulgeFactor, coopColor, fusionStyle, bridgeTriangles, duetTriangles } from '../src/ui/fusion.js';
+import { touchingAt, bulgeFactor, coopColor, fusionStyle, bridgeColor, duetTriangles } from '../src/ui/fusion.js';
 import { breathWidth } from '../src/ui/growth.js';
 
 const flat = buildTrack([{ start: 0, end: 10, pitch: 0.5 }], CONFIG);
@@ -96,37 +96,20 @@ test('融合區：剛過中央的格子還是有合作色', () => {
   assert.ok(CONFIG.fusionColors.includes(style.coreColor({ key: 1.8, mid: 1.95 })));
 });
 
-// ---------- 中線的連接面 ----------
+// ---------- 中線的連接面（位置和大小由 render.js 量色塊的實際邊緣，見 render.test.js）----------
 
-test('bridgeTriangles：中央那一刻碰到才有連接面', () => {
-  const logs = [logOf(80), logOf(80)];
-  const tris = bridgeTriangles(tracks, [[[[0, 5]]], [[[0, 5]]]], logs, 2);
-  assert.equal(tris.length, 2);
-  for (const tri of tris) {
-    assert.ok(coopSet.has(tri.color));
-    for (const v of tri.vertices) assert.ok(Math.abs(Math.abs(v.dx) - CONFIG.fusionBridge) < 1e-12);
-  }
-  assert.deepEqual(bridgeTriangles(tracks, [[[[0, 5]]], [[]]], logs, 2), []);
+test('bridgeColor：中央那一刻兩人都吹對才有顏色，只有一人是 null', () => {
+  assert.ok(CONFIG.fusionColors.includes(bridgeColor(tracks, [[[[0, 5]]], [[[0, 5]]]], 2)));
+  assert.equal(bridgeColor(tracks, [[[[0, 5]]], [[]]], 2), null);
 });
 
 test('連接面的顏色在同一個刻度間距內不變', () => {
   const lits = [[[[0, 5]]], [[[0, 5]]]];
-  const logs = [logOf(80), logOf(80)];
-  const a = bridgeTriangles(tracks, lits, logs, 2.01).map(t => t.color);
-  const b = bridgeTriangles(tracks, lits, logs, 2.09).map(t => t.color);
-  assert.deepEqual(a, b);
+  assert.equal(bridgeColor(tracks, lits, 2.01), bridgeColor(tracks, lits, 2.09));
 });
 
 test('歌曲剛開始（centerTime 是負的）沒有連接面', () => {
-  assert.deepEqual(bridgeTriangles(tracks, [[[[0, 5]]], [[[0, 5]]]], [logOf(80), logOf(80)], -3), []);
-});
-
-test('一人快停止時連接面跟著收細', () => {
-  const tris = bridgeTriangles(tracks, [[[[0, 5]]], [[[0, 2.05]]]], [logOf(80), logOf(80)], 2);
-  const rightTop = Math.max(...tris.flatMap(t => t.vertices).filter(v => v.dx > 0).map(v => v.offset));
-  assert.ok(rightTop <= 0.06 * 1.4 * (0.05 / 0.3) + 1e-12, `右邊上緣 ${rightTop}`);
-  const leftTop = Math.max(...tris.flatMap(t => t.vertices).filter(v => v.dx < 0).map(v => v.offset));
-  assert.ok(leftTop > rightTop * 3); // 1P 還在吹，左邊沒有收細
+  assert.equal(bridgeColor(tracks, [[[[0, 5]]], [[[0, 5]]]], -3), null);
 });
 
 // ---------- 結算的合奏作品 ----------

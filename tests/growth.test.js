@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
 import { buildTrack } from '../src/game/track.js';
 import { TWINKLE, buildTimedNotes } from '../src/game/chart.js';
-import { skeletonPoints, hash01, growthTriangles, shadeColor, breathWidth, cornerTimes, cellTriangles } from '../src/ui/growth.js';
+import { skeletonPoints, hash01, growthTriangles, shadeColor, breathWidth, cellTriangles } from '../src/ui/growth.js';
 import { Player } from '../src/game/player.js';
 import { sampleTrack } from '../src/game/track.js';
 
@@ -237,11 +237,6 @@ test('breathWidth：門檻是最細、100 是最胖、超出範圍夾住、沒�
   assert.ok(near(breathWidth(80), 0.022 + 0.038 * 0.6));
 });
 
-test('cornerTimes：每個音的結尾和下一個音的開頭', () => {
-  const glide = buildTrack([{ start: 0, end: 1, pitch: 0.2 }, { start: 1.2, end: 2, pitch: 0.8 }], CONFIG);
-  assert.deepEqual(cornerTimes(glide.segments[0]), [1, 1.2, 2]);
-});
-
 test('cellTriangles：沒有 core 是兩個三角形，有 core 是三層六個', () => {
   const L = { time: 0, pitch: 0.5, up: 0.1, down: 0.1 };
   const R = { time: 1, pitch: 0.5, up: 0.1, down: 0.1 };
@@ -281,4 +276,56 @@ test('style.coreColor 讓那一格變三層', () => {
   const i = styled.indexOf(core[0]);
   assert.ok(CONFIG.blockColors[0].includes(styled[i - 2].color)); // 上層
   assert.ok(CONFIG.blockColors[0].includes(styled[i + 2].color)); // 下層
+});
+
+// ---------- 畫面瑕疵修正（2026-12-30）：滑音蓋不住、轉角露灰邊、小色點 ----------
+
+const glideTrack = buildTrack([{ start: 0, end: 1, pitch: 0.2 }, { start: 1.2, end: 2, pitch: 0.8 }], CONFIG);
+
+test('滑音中間有骨架點，跟著 S 形曲線彎（不是一條直線蓋過去）', () => {
+  const points = skeletonPoints(glideTrack, glideTrack.segments[0], 0.5, 1.5, logOf(80), 0, CONFIG);
+  const inGlide = points.filter(p => p.base > 1 + 1e-6 && p.base < 1.2 - 1e-6);
+  assert.equal(inGlide.length, CONFIG.blockGlideParts - 1);
+  for (const p of inGlide) assert.ok(near(p.pitch, sampleTrack(glideTrack, p.time)));
+});
+
+test('只有刻度點會錯開；轉角和滑音裡的點不錯開（色塊不會切到轉角、露出灰邊）', () => {
+  const points = skeletonPoints(glideTrack, glideTrack.segments[0], 0, 2, logOf(80), 0, CONFIG);
+  const fixed = points.filter(p => p.base >= 1 - 1e-6 && p.base <= 1.2 + 1e-6); // 轉角 1、1.2 和中間的滑音點
+  assert.ok(fixed.length >= CONFIG.blockGlideParts + 1);
+  for (const p of fixed) assert.equal(p.time, p.base);
+  const ticks = points.filter(p => p.base < 0.95 && p.base > 0);
+  assert.ok(ticks.some(p => p.time !== p.base)); // 刻度點照樣錯開
+});
+
+test('骨架點帶著曲線的斜率 slope（音高／秒）：平的地方 0、滑音正中間最陡', () => {
+  const points = skeletonPoints(glideTrack, glideTrack.segments[0], 0, 2, logOf(80), 0, C);
+  assert.equal(at(points, 0.6).slope, 0);
+  assert.ok(near(at(points, 1).slope, 0, 0.01)); // smoothstep 兩端斜率是 0（用前後一點點的高度差估計，約 0.002，和最陡的 4.5 比可以忽略）
+  const mid = at(points, 1.1);
+  assert.ok(near(mid.slope, 1.5 * 0.6 / 0.2, 1e-3), `${mid.slope}`); // 正中間斜率 ＝ 1.5 × 高度差 ÷ 滑音長
+});
+
+test('三角形的頂點也帶著 slope（畫面用它決定往哪個方向長）', () => {
+  const tris = growthTriangles(glideTrack, [[[0.5, 1.5]]], logOf(80), 0, C);
+  const vs = tris.flatMap(t => t.vertices);
+  assert.ok(vs.every(v => typeof v.slope === 'number'));
+  assert.ok(vs.some(v => v.slope > 1));
+});
+
+test('整塊最寬都不到 blockMinWidth 的小色點不畫；稍微長一點的照畫', () => {
+  // 0.29–0.31：跨過刻度 0.3 只有 0.02 秒，最寬 0.06 × 0.01 ÷ 0.3 ＝ 0.002
+  assert.deepEqual(growthTriangles(flat, [[[0.29, 0.31]]], logOf(100), 0, C), []);
+  // 0.25–0.35：最寬 0.06 × 0.05 ÷ 0.3 ＝ 0.01
+  assert.ok(growthTriangles(flat, [[[0.25, 0.35]]], logOf(100), 0, C).length > 0);
+});
+
+test('滑音中間的點比較細：最寬 blockGlideWidth，剛好蓋得住灰線（轉彎處才不會往外岔出去）', () => {
+  const points = skeletonPoints(glideTrack, glideTrack.segments[0], 0, 2, logOf(100), 0, CONFIG);
+  const inGlide = points.filter(p => p.base > 1 + 1e-6 && p.base < 1.2 - 1e-6);
+  assert.ok(inGlide.length > 0);
+  for (const p of inGlide) {
+    assert.ok(p.up <= CONFIG.blockGlideWidth + 1e-12 && p.down <= CONFIG.blockGlideWidth + 1e-12, `${p.up}`);
+    assert.ok(p.up >= CONFIG.trackLineWidth / 2 && p.down >= CONFIG.trackLineWidth / 2, `${p.up}`);
+  }
 });

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
-import { timeToX, pitchToY, drawFrame, visibleTimeRange, COLORS, drawDuetArt } from '../src/ui/render.js';
+import { timeToX, pitchToY, drawFrame, visibleTimeRange, COLORS, drawDuetArt, normalPoint, spanAtX } from '../src/ui/render.js';
 import { buildTrack, sampleTrack } from '../src/game/track.js';
 import { Player } from '../src/game/player.js';
 import { shadeColor } from '../src/ui/growth.js';
@@ -37,7 +37,8 @@ function fakeCtx() {
   const texts = [];
   const fonts = []; // 和 texts 一一對應：寫那段字時的 ctx.font
   const images = [];
-  const ops = []; // 依序記錄畫了什麼：{ op: 'image' }、{ op: 'stroke', 當下的線條設定 } 或 { op: 'fill', fillStyle }
+  const ops = []; // 依序記錄畫了什麼：{ op: 'image' }、{ op: 'stroke', 當下的線條設定 } 或 { op: 'fill', fillStyle, path }
+  let path = [];  // 目前的路徑：beginPath 之後 moveTo、lineTo 的點 [x, y]
   return new Proxy({}, {
     get: (obj, key) => key === 'texts' ? texts
       : key === 'fonts' ? fonts
@@ -46,7 +47,9 @@ function fakeCtx() {
       : key === 'drawImage' ? (img) => { images.push(img); ops.push({ op: 'image' }); }
       : key === 'stroke' ? () => ops.push({ op: 'stroke', strokeStyle: obj.strokeStyle, lineWidth: obj.lineWidth, lineCap: obj.lineCap })
       : key === 'scale' ? (x, y) => ops.push({ op: 'scale', x, y })
-      : key === 'fill' ? () => ops.push({ op: 'fill', fillStyle: obj.fillStyle })
+      : key === 'beginPath' ? () => { path = []; }
+      : key === 'moveTo' || key === 'lineTo' ? (x, y) => path.push([x, y])
+      : key === 'fill' ? () => ops.push({ op: 'fill', fillStyle: obj.fillStyle, path: [...path] })
       : key === 'fillRect' ? () => ops.push({ op: 'fillRect', fillStyle: obj.fillStyle })
       : key === 'ops' ? ops
       : key in obj ? obj[key] : () => {},
@@ -202,13 +205,13 @@ test('再玩一次：reset 後畫面沒有上一局的色塊', () => {
 const coopColorSet = new Set(CONFIG.fusionColors.flatMap(c => [c, shadeColor(c, CONFIG.blockShade)]));
 const playerColorSet = blockColorSet;
 /** 兩人第一個片段的 0–6 秒都亮（2P 可以關掉），中央對應的歌曲時間是 2 */
-function fusionState({ twoLit = true } = {}) {
+function fusionState({ twoLit = true, centerTime = 2 } = {}) {
   const state = litState();
   const log = new Map(Array.from({ length: 41 }, (_, k) => [k, 80]));
   state.players = state.players.map((p, i) => ({
     ...p, breathLog: log, lit: p.lit.map((_, n) => (n === 0 && (i === 0 || twoLit) ? [[0, 6]] : [])),
   }));
-  state.t = 2 + CONFIG.leadIn * (0.5 - CONFIG.barX[0]) / CONFIG.barX[0];
+  state.t = centerTime + CONFIG.leadIn * (0.5 - CONFIG.barX[0]) / CONFIG.barX[0];
   return state;
 }
 
@@ -310,4 +313,77 @@ test('表情圖載入後畫兩張表情，2P 的表情左右翻轉', () => {
   drawFrame(ctx, { width: 1600, height: 900 }, cornerState({ faceImage: { complete: true, naturalWidth: 326, naturalHeight: 798 } }));
   assert.equal(ctx.images.length, 2);
   assert.equal(ctx.ops.filter(o => o.op === 'scale' && o.x === -1 && o.y === 1).length, 1);
+});
+
+// ---------- 畫面瑕疵修正（2026-12-30）：沿法線長、接縫對齊色塊邊緣 ----------
+
+test('normalPoint：平的地方往正上方長；1P（時間往左）和 2P（時間往右）都一樣', () => {
+  assert.deepEqual(normalPoint(100, 200, 0, 50, 300, 10), [100, 190]);
+  assert.deepEqual(normalPoint(100, 200, 0, -50, 300, 10), [100, 190]);
+  assert.deepEqual(normalPoint(100, 200, 0, 50, 300, -10), [100, 210]); // 負的往下
+});
+
+test('normalPoint：斜的地方沿法線長，距離不變、垂直於曲線、在曲線上方', () => {
+  for (const sx of [50, -50]) {
+    const slope = 3; // 音高／秒
+    const [x, y] = normalPoint(100, 200, slope, sx, 300, 10);
+    assert.ok(Math.abs(Math.hypot(x - 100, y - 200) - 10) < 1e-9);
+    const tangent = [sx, -slope * 300]; // 曲線在畫面上的方向（音高越高 y 越小）
+    assert.ok(Math.abs((x - 100) * tangent[0] + (y - 200) * tangent[1]) < 1e-6);
+    assert.ok(y < 200);
+  }
+});
+
+test('spanAtX：直線和三角形交會的最上、最下；沒碰到是 null', () => {
+  const tris = [[[0, 0], [10, 0], [0, 10]], [[20, 5], [30, 5], [20, 15]]];
+  assert.deepEqual(spanAtX(tris, 5), [0, 5]);
+  assert.deepEqual(spanAtX(tris, 20), [5, 15]);
+  assert.equal(spanAtX(tris, 15), null);
+});
+
+const p1Fill = o => o.op === 'fill' && withShadeSet(CONFIG.blockColors[0]).has(o.fillStyle);
+const p2Fill = o => o.op === 'fill' && withShadeSet(CONFIG.blockColors[1]).has(o.fillStyle);
+function withShadeSet(colors) { return new Set(colors.flatMap(c => [c, shadeColor(c, CONFIG.blockShade)])); }
+
+test('陡的滑音：色塊沿法線長，橫向蓋得住灰線（不會只剩一條細縫）', () => {
+  const glide = buildTrack([{ start: 0, end: 1, pitch: 0.2 }, { start: 1.2, end: 2, pitch: 0.8 }], CONFIG);
+  const log = new Map(Array.from({ length: 10 }, (_, k) => [k, 80]));
+  const players = [0, 1].map(i => ({ last: { breath: 0, pitch: 0.5, active: true }, lit: [i === 0 ? [[0, 2]] : []], breathLog: log, hitRate: () => 0, lastGrade: null, combo: 0 }));
+  const ctx = fakeCtx();
+  const view = { width: 1600, height: 900 };
+  const t = 3;
+  drawFrame(ctx, view, { tracksByPlayer: [glide, glide], players, t, config: CONFIG });
+  // 滑音正中間（1.1 秒，高度 0.5）那條水平線上，1P 色塊的左右範圍
+  const yMid = pitchToY(0.5, view.height);
+  const flipped = ctx.ops.filter(p1Fill).map(o => o.path.map(([x, y]) => [y, x])); // x、y 對調，用 spanAtX 量水平方向
+  const span = spanAtX(flipped, yMid);
+  assert.ok(span, '滑音正中間沒有色塊');
+  assert.ok(span[1] - span[0] >= CONFIG.trackLineWidth * view.height, `色塊橫向只有 ${(span[1] - span[0]).toFixed(1)} px`);
+});
+
+test('中線的接縫上下緣對齊兩邊色塊在中線上的實際邊緣', () => {
+  const view = { width: 1600, height: 900 };
+  const ctx = fakeCtx();
+  drawFrame(ctx, view, fusionState());
+  const cx = view.width / 2;
+  const coop = ctx.ops.filter(o => o.op === 'fill' && coopColorSet.has(o.fillStyle));
+  const bridge = coop.slice(-2).flatMap(o => o.path);
+  const side = sign => bridge.filter(([x]) => Math.sign(x - cx) === sign).map(([, y]) => y);
+  const span1 = spanAtX(ctx.ops.filter(p1Fill).map(o => o.path), cx);
+  const span2 = spanAtX(ctx.ops.filter(p2Fill).map(o => o.path), cx);
+  assert.ok(span1 && span2);
+  const close = (a, b) => Math.abs(a - b) < 0.5;
+  assert.ok(close(Math.min(...side(-1)), span1[0]) && close(Math.max(...side(-1)), span1[1]), `左 ${side(-1)} / ${span1}`);
+  assert.ok(close(Math.min(...side(1)), span2[0]) && close(Math.max(...side(1)), span2[1]), `右 ${side(1)} / ${span2}`);
+});
+
+test('陡的滑音剛走過中央時，接縫不會變成一根長柱子（只量中央這一刻那一格）', () => {
+  // 小星星 1.5–1.67 秒是往上爬很多的滑音（C → G）；中央在 1.76 秒時，滑音的細帶有一部分跨過中線（被裁掉看不到）
+  const view = { width: 1600, height: 900 };
+  const ctx = fakeCtx();
+  drawFrame(ctx, view, fusionState({ centerTime: 1.76 }));
+  const coop = ctx.ops.filter(o => o.op === 'fill' && coopColorSet.has(o.fillStyle));
+  const ys = coop.slice(-2).flatMap(o => o.path).map(([, y]) => y);
+  const tallest = 2 * CONFIG.blockWidth[1] * (1 + CONFIG.blockJitter) * CONFIG.fusionBulge * view.height; // 最胖的一格
+  assert.ok(Math.max(...ys) - Math.min(...ys) <= tallest, `接縫高 ${(Math.max(...ys) - Math.min(...ys)).toFixed(0)} px`);
 });
