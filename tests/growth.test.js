@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
 import { buildTrack } from '../src/game/track.js';
 import { TWINKLE, buildTimedNotes } from '../src/game/chart.js';
-import { skeletonPoints, hash01, growthTriangles, shadeColor } from '../src/ui/growth.js';
+import { skeletonPoints, hash01, growthTriangles, shadeColor, breathWidth, cornerTimes, cellTriangles } from '../src/ui/growth.js';
 import { Player } from '../src/game/player.js';
 import { sampleTrack } from '../src/game/track.js';
 
@@ -224,4 +224,61 @@ test('更新率無關：60 Hz 和 144 Hz 長出一樣的色塊', () => {
       assert.ok(near(v.time, w.time, 1e-6) && near(v.pitch, w.pitch, 1e-6) && near(v.offset, w.offset, 1e-6), `${i}/${j}`);
     });
   });
+});
+
+// ---------- 給雙人融合用的小工具和 style 參數（見 docs/superpowers/specs/2026-12-29-fusion-design.md）----------
+
+test('breathWidth：門檻是最細、100 是最胖、超出範圍夾住、沒有紀錄是最細', () => {
+  assert.ok(near(breathWidth(50), 0.022));
+  assert.ok(near(breathWidth(100), 0.06));
+  assert.ok(near(breathWidth(130), 0.06));
+  assert.ok(near(breathWidth(40), 0.022));
+  assert.ok(near(breathWidth(undefined), 0.022));
+  assert.ok(near(breathWidth(80), 0.022 + 0.038 * 0.6));
+});
+
+test('cornerTimes：每個音的結尾和下一個音的開頭', () => {
+  const glide = buildTrack([{ start: 0, end: 1, pitch: 0.2 }, { start: 1.2, end: 2, pitch: 0.8 }], CONFIG);
+  assert.deepEqual(cornerTimes(glide.segments[0]), [1, 1.2, 2]);
+});
+
+test('cellTriangles：沒有 core 是兩個三角形，有 core 是三層六個', () => {
+  const L = { time: 0, pitch: 0.5, up: 0.1, down: 0.1 };
+  const R = { time: 1, pitch: 0.5, up: 0.1, down: 0.1 };
+  const one = cellTriangles(L, R, { top: '#599B9D' }, CONFIG);
+  assert.deepEqual(one.map(t => t.color), ['#599B9D', shadeColor('#599B9D', CONFIG.blockShade)]);
+  const three = cellTriangles(L, R, { top: '#599B9D', core: '#F1E4BD', bottom: '#BD6066' }, CONFIG);
+  assert.deepEqual(three.map(t => t.color), ['#599B9D', '#F1E4BD', '#BD6066'].flatMap(c => [c, shadeColor(c, CONFIG.blockShade)]));
+  // 中間層（第 2、3 個）的頂點只在 ±0.1 × fusionCore 之間
+  for (const tri of three.slice(2, 4)) for (const v of tri.vertices) assert.ok(Math.abs(v.offset) <= 0.1 * CONFIG.fusionCore + 1e-12);
+  // 上層的頂端是 +0.1、下層的底是 −0.1
+  assert.ok(three[0].vertices.some(v => near(v.offset, 0.1)));
+  assert.ok(three[5].vertices.some(v => near(v.offset, -0.1)));
+});
+
+test('style 是 null 時和原本一樣', () => {
+  const track = twinkle(0);
+  assert.deepEqual(growthTriangles(track, allLit(track), bigLog(80), 0, CONFIG, null, null),
+    growthTriangles(track, allLit(track), bigLog(80), 0, CONFIG));
+});
+
+test('style.bulgeAt 讓骨架點變胖', () => {
+  const style = { bulgeAt: t => (t > 1.4 && t < 1.6 ? 2 : 1), coreColor: () => null };
+  const plain = growthTriangles(flat, [[[0, 3]]], logOf(80), 0, C);
+  const fat = growthTriangles(flat, [[[0, 3]]], logOf(80), 0, C, null, style);
+  const topAt = (tris, time) => tris.flatMap(t => t.vertices).find(v => near(v.time, time, 1e-6) && v.offset > 0).offset;
+  assert.ok(near(topAt(fat, 1.5), 2 * topAt(plain, 1.5)));
+  assert.ok(near(topAt(fat, 1.2), topAt(plain, 1.2)));
+});
+
+test('style.coreColor 讓那一格變三層', () => {
+  const style = { bulgeAt: () => 1, coreColor: ({ mid }) => (mid > 1.5 && mid < 1.8 ? '#F1E4BD' : null) };
+  const plain = growthTriangles(flat, [[[0, 3]]], logOf(80), 0, C);
+  const styled = growthTriangles(flat, [[[0, 3]]], logOf(80), 0, C, null, style);
+  assert.equal(styled.length, plain.length + 4); // 一格從 2 個變 6 個
+  const core = styled.filter(t => t.color === '#F1E4BD');
+  assert.equal(core.length, 1);
+  const i = styled.indexOf(core[0]);
+  assert.ok(CONFIG.blockColors[0].includes(styled[i - 2].color)); // 上層
+  assert.ok(CONFIG.blockColors[0].includes(styled[i + 2].color)); // 下層
 });

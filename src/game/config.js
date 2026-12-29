@@ -101,6 +101,9 @@ export const CONFIG = {
   // 規格書的米白 #F1E4BD 太接近底色（色塊沒有外框，會像破了一個洞），黃 #E5CE71 和 2P 的暖黃幾乎一樣，所以沒有用
   blockColors: [['#599B9D', '#69B7A0'], ['#BD6066', '#E9A06D', '#EDCE70', '#E99CA9']],
 
+  // ---------- 雙人融合：設計見 docs/superpowers/specs/2026-12-29-fusion-design.md ----------
+  fusionCore: 0.3,            // 融合的格子分三層，分界在上下半寬的幾成處（中間的合作色層佔上下各 30%）
+
   // ---------- 聲音：設計見 docs/superpowers/specs/2026-12-27-sound-design.md（樂器音色在 src/audio/instruments.js） ----------
   soundWrongGrace: 0.2,       // 休止中連續吹超過幾秒才破音（句尾多吹一點點不會破音）
   soundGlide: 0.02,           // 音高、音量、破音量平滑跟上的時間常數（秒）：越小越跟手，太小可能有雜音
