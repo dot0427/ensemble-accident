@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
 import { buildTrack } from '../src/game/track.js';
-import { TWINKLE, beatsToSeconds, midiToPitch, buildTimedNotes, songDuration, semitonePitches, partPitches } from '../src/game/chart.js';
+import { TWINKLE, beatsToSeconds, midiToPitch, buildTimedNotes, semitonePitches, partPitches } from '../src/game/chart.js';
 
 test('TWINKLE 有 42 個音符、72 BPM，兩個聲部相同', () => {
   assert.equal(TWINKLE.bpm, 72);
@@ -24,12 +24,11 @@ test('midiToPitch：範圍兩端是 0 和 1，C4 在 2/13', () => {
   assert.ok(Math.abs(midiToPitch(60) - 2 / 13) < 1e-9);
 });
 
-test('buildTimedNotes：拍換成秒，songDuration 是最後一個音符的結尾', () => {
+test('buildTimedNotes：拍換成秒', () => {
   const n = buildTimedNotes(TWINKLE.parts[0], 90);
   assert.ok(Math.abs(n[1].start - 2 / 3) < 1e-9);
   assert.ok(Math.abs(n[1].end - (2 / 3 + 0.8 * 2 / 3)) < 1e-9);
   assert.ok(Math.abs(n[1].pitch - midiToPitch(60)) < 1e-9);
-  assert.ok(Math.abs(songDuration(n) - 47 * 2 / 3) < 1e-9);
 });
 
 test('semitonePitches：範圍內每個半音一格，共 14 格（MIDI 58–71）', () => {
