@@ -93,3 +93,48 @@ export function skeletonPoints(track, segment, a, b, breathLog, playerIndex, con
     return { base: p.base, time, pitch: sampleTrack(track, Math.min(time, last)), up: p.up, down: p.down };
   });
 }
+
+/**
+ * 顏色變暗：紅綠藍每個通道乘 (1 − amount)。用來做每一格第二個三角形的切面感。
+ * @param hex    '#rrggbb'
+ * @param amount 0 不變，1 全黑
+ * @returns '#rrggbb'（小寫）
+ */
+export function shadeColor(hex, amount) {
+  const channels = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return '#' + channels.map(c => Math.round(c * (1 - amount)).toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * 一位玩家所有色塊的三角形。
+ * @param lit       每個片段的亮區段 lit[片段索引] = [[開始秒, 結束秒], ...]（Player 記的）
+ * @param breathLog Map：刻度索引 k → 吹氣值（Player 記的）
+ * @param range     [t0, t1] 畫面上看得到的時間範圍；整段在範圍外的亮區段略過（省計算）。省略 ＝ 全部都算
+ * @returns Array<{ vertices: [V, V, V], color }>，V ＝ { time, pitch, offset }：
+ *   畫面座標 x ＝ timeToX(time)，y ＝ pitchToY(pitch) − offset × 舞台高（上方頂點 offset > 0，下方 < 0）
+ */
+export function growthTriangles(track, lit, breathLog, playerIndex, config = CONFIG, range = null) {
+  const palette = config.blockColors[playerIndex];
+  const triangles = [];
+  lit.forEach((intervals, n) => {
+    for (const [a, b] of intervals) {
+      // 只能整段略過，不可以把區段裁短：裁短會改變尖端和收細的位置，形狀就變了
+      if (range && (b <= range[0] || a >= range[1])) continue;
+      const points = skeletonPoints(track, track.segments[n], a, b, breathLog, playerIndex, config);
+      const upper = p => ({ time: p.time, pitch: p.pitch, offset: p.up });
+      const lower = p => ({ time: p.time, pitch: p.pitch, offset: -p.down });
+      for (let i = 0; i + 1 < points.length; i++) {
+        const left = points[i];
+        const right = points[i + 1];
+        // 這一格的顏色由「玩家 + 左邊骨架點的時間」決定；第一格的左邊是起點尖端 a，
+        // a 會跟著畫面更新率差一點點，所以改用右邊骨架點（刻度或轉角，時間是固定的）
+        const key = i === 0 ? right.base : left.base;
+        const color = palette[Math.floor(hash01(playerIndex, toMs(key), 3) * palette.length)];
+        // 兩個三角形：（上 i、上 i+1、下 i）和（上 i+1、下 i+1、下 i）；第二個暗一點，做出切面感
+        triangles.push({ vertices: [upper(left), upper(right), lower(left)], color });
+        triangles.push({ vertices: [upper(right), lower(right), lower(left)], color: shadeColor(color, config.blockShade) });
+      }
+    }
+  });
+  return triangles;
+}

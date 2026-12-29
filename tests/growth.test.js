@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { CONFIG } from '../src/game/config.js';
 import { buildTrack } from '../src/game/track.js';
 import { TWINKLE, buildTimedNotes } from '../src/game/chart.js';
-import { skeletonPoints, hash01 } from '../src/ui/growth.js';
+import { skeletonPoints, hash01, growthTriangles, shadeColor } from '../src/ui/growth.js';
+import { Player } from '../src/game/player.js';
+import { sampleTrack } from '../src/game/track.js';
 
 // 去掉錯落（粗細係數、時間錯開），方便算精確值
 const C = { ...CONFIG, blockJitter: 0, blockShift: 0 };
@@ -124,4 +126,97 @@ test('hash01 在 [0, 1) 而且固定', () => {
   }
   const mean = values.reduce((s, v) => s + v, 0) / values.length;
   assert.ok(mean > 0.4 && mean < 0.6, `平均 ${mean}`);
+});
+
+// ---------- 三角形和顏色 ----------
+
+const twinkle = i => buildTrack(buildTimedNotes(TWINKLE.parts[i], TWINKLE.bpm), CONFIG);
+/** 每個片段整段都亮 */
+const allLit = track => track.segments.map(s => [[s.start, s.end]]);
+const bigLog = breath => new Map(Array.from({ length: 400 }, (_, k) => [k, breath]));
+
+test('每一格兩個三角形', () => {
+  const triangles = growthTriangles(flat, [[[0.1, 1.0]]], logOf(80), 0, CONFIG);
+  assert.equal(triangles.length, 8); // 5 個骨架點 → 4 格 → 8 個三角形
+  for (const tri of triangles) assert.equal(tri.vertices.length, 3);
+});
+
+test('shadeColor：每個通道乘 (1 − amount)', () => {
+  assert.equal(shadeColor('#ffffff', 0.5), '#808080');
+  assert.equal(shadeColor('#599B9D', 0), '#599b9d');
+});
+
+test('色系：1P 冷色、2P 暖色，第二個三角形較暗', () => {
+  for (const playerIndex of [0, 1]) {
+    const track = twinkle(playerIndex);
+    const palette = CONFIG.blockColors[playerIndex];
+    const shaded = palette.map(c => shadeColor(c, CONFIG.blockShade));
+    const triangles = growthTriangles(track, allLit(track), bigLog(80), playerIndex, CONFIG);
+    assert.ok(triangles.length > 100);
+    triangles.forEach((tri, i) => assert.ok((i % 2 === 0 ? palette : shaded).includes(tri.color), `${i}: ${tri.color}`));
+    const used = new Set(triangles.filter((_, i) => i % 2 === 0).map(t => t.color));
+    assert.ok(used.size >= (playerIndex === 0 ? 2 : 3), `用到 ${used.size} 種`);
+  }
+});
+
+test('不回頭：之後另一段亮了，原本那塊不變', () => {
+  const before = growthTriangles(flat, [[[0, 1]]], logOf(80), 0, CONFIG);
+  const after = growthTriangles(flat, [[[0, 1], [2, 3]]], logOf(80), 0, CONFIG);
+  assert.ok(after.length > before.length);
+  assert.deepEqual(after.slice(0, before.length), before);
+});
+
+test('裁切範圍不改變形狀（只能整段略過）', () => {
+  const full = growthTriangles(flat, [[[0, 3]]], logOf(80), 0, CONFIG);
+  assert.deepEqual(growthTriangles(flat, [[[0, 3]]], logOf(80), 0, CONFIG, [1.5, 10]), full);
+  assert.deepEqual(growthTriangles(flat, [[[0, 3]]], logOf(80), 0, CONFIG, [3.5, 10]), []);
+});
+
+test('一直亮到片段結尾：頂點的 pitch 不是 null', () => {
+  const triangles = growthTriangles(flat, [[[0, 10]]], logOf(80), 0, CONFIG);
+  for (const tri of triangles) for (const v of tri.vertices) assert.equal(v.pitch, 0.5);
+});
+
+test('上方頂點在曲線上面、下方頂點在曲線下面（offset 的正負）', () => {
+  const [first] = growthTriangles(flat, [[[0, 1]]], logOf(80), 0, CONFIG);
+  // 第一個三角形是（上 i、上 i+1、下 i）：第一格左邊是尖端，offset 0；上 i+1 > 0
+  assert.equal(first.vertices[0].offset, 0);
+  assert.ok(first.vertices[1].offset > 0);
+  const second = growthTriangles(flat, [[[0, 1]]], logOf(80), 0, CONFIG)[1];
+  assert.ok(second.vertices[1].offset < 0); // （上 i+1、下 i+1、下 i）的下 i+1
+});
+
+test('更新率無關：60 Hz 和 144 Hz 長出一樣的色塊', () => {
+  const track = twinkle(0);
+  const notes = track.segments.flatMap(s => s.notes);
+  const grow = fps => {
+    // 吹氣值只在兩個刻度正中間換；音高跟著曲線（休止中用最後一個開始的音），一直吹
+    const input = {
+      now: 0,
+      read() {
+        const now = this.now;
+        const lastNote = notes.filter(n => n.start <= now).pop();
+        const pitch = sampleTrack(track, now) ?? lastNote?.pitch ?? 0.5;
+        return { breath: [55, 100, 70, 90][Math.floor((now + 0.15) / 0.3 + 4) % 4], pitch, active: true };
+      },
+    };
+    const p = new Player(0, input);
+    p.reset(track, CONFIG);
+    for (let n = -fps; n < 6 * fps; n++) {
+      input.now = (n + 1) / fps;
+      p.update(track, n / fps, (n + 1) / fps, CONFIG);
+    }
+    return growthTriangles(track, p.lit, p.breathLog, 0, CONFIG);
+  };
+  const a = grow(60);
+  const b = grow(144);
+  assert.ok(a.length > 20);
+  assert.equal(b.length, a.length);
+  a.forEach((tri, i) => {
+    assert.equal(b[i].color, tri.color);
+    tri.vertices.forEach((v, j) => {
+      const w = b[i].vertices[j];
+      assert.ok(near(v.time, w.time, 1e-6) && near(v.pitch, w.pitch, 1e-6) && near(v.offset, w.offset, 1e-6), `${i}/${j}`);
+    });
+  });
 });
