@@ -36,11 +36,13 @@ test('touchingAt：曲線高度差太遠不算', () => {
 
 test('bulgeFactor：到中央最胖、融合區外是 1、走近中央只會變大', () => {
   assert.ok(near(bulgeFactor(10, 10), 1.4));
-  assert.ok(near(bulgeFactor(10.6, 10), 1));
-  assert.ok(near(bulgeFactor(10.3, 10), 1.2));
+  const Z = CONFIG.fusionZone; // 融合區的長度跟著設定走，調 fusionZone 時測試不用改
+  assert.ok(near(bulgeFactor(10 + Z, 10), 1));
+  assert.ok(near(bulgeFactor(10 + Z / 2, 10), 1.2));
+  assert.equal(bulgeFactor(10 + Z + 0.1, 10), 1);
   assert.ok(near(bulgeFactor(9.9, 10), 1.4)); // 已經過了中央（被裁掉的那一側）維持最胖，不會縮回去
   let prev = 0;
-  for (let c = 10.3; c <= 11.5 + 1e-9; c += 0.01) { // 一路看到超過中央之後
+  for (let c = 11 - Z; c <= 11.5 + 1e-9; c += 0.01) { // 從融合區外緣一路看到超過中央之後
     const v = bulgeFactor(11, c);
     assert.ok(v >= prev - 1e-12, `centerTime ${c}：${v} < ${prev}`);
     prev = v;
@@ -50,9 +52,10 @@ test('bulgeFactor：到中央最胖、融合區外是 1、走近中央只會變�
 test('fusionStyle：融合區裡碰到的格子才有合作色', () => {
   const both = fusionStyle(tracks, [[[[0, 5]]], [[[0, 5]]]], 2);
   assert.ok(CONFIG.fusionColors.includes(both.coreColor({ key: 2.1, mid: 2.2 })));
-  assert.equal(both.coreColor({ key: 2.9, mid: 3.0 }), null); // 融合區外
+  const outside = 2 + CONFIG.fusionZone + 0.1;
+  assert.equal(both.coreColor({ key: outside - 0.1, mid: outside }), null); // 融合區外
   assert.ok(near(both.bulgeAt(2), 1.4));
-  assert.equal(both.bulgeAt(3), 1);
+  assert.equal(both.bulgeAt(outside), 1);
   const one = fusionStyle(tracks, [[[[0, 5]]], [[]]], 2);
   assert.equal(one.coreColor({ key: 2.1, mid: 2.2 }), null);
   assert.equal(one.bulgeAt(2), 1);
